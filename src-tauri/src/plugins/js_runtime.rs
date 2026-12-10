@@ -14,10 +14,11 @@ use tokio::sync::Mutex;
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum JsRuntime {
+	Bun,
 	Node,
 	#[default]
 	#[serde(other)]
-	Bun,
+	Deno,
 }
 
 impl JsRuntime {
@@ -25,30 +26,50 @@ impl JsRuntime {
 		match self {
 			Self::Bun => "Bun",
 			Self::Node => "Node.js",
+			Self::Deno => "Deno",
 		}
 	}
 
-	fn executable(self) -> &'static str {
+	pub fn id(self) -> &'static str {
 		match self {
 			Self::Bun => "bun",
 			Self::Node => "node",
+			Self::Deno => "deno",
 		}
+	}
+
+	pub fn from_id(value: &str) -> Option<Self> {
+		[Self::Deno, Self::Bun, Self::Node].into_iter().find(|runtime| value.trim().eq_ignore_ascii_case(runtime.id()))
 	}
 
 	fn minimum(self) -> Version {
 		match self {
 			Self::Bun => Version::new(1, 1, 0),
 			Self::Node => Version::new(20, 0, 0),
+			Self::Deno => Version::new(2, 9, 0),
 		}
 	}
 
 	pub async fn plugin_command(self, entry: &Path, retry_path: Option<&Path>) -> anyhow::Result<Command> {
 		let executable = match self {
-			Self::Node => self.executable().into(),
+			Self::Node => {
+				let executable = OsStr::new(self.id());
+				require_version(self, executable).await?;
+				executable.to_owned()
+			}
+			Self::Deno => match find_runtime(self).await {
+				Ok(executable) => executable,
+				Err(error) => {
+					if !RUNTIME_NOTICE_SHOWN.swap(true, Ordering::Relaxed) {
+						crate::gui::deno_required();
+					}
+					return Err(error);
+				}
+			},
 			Self::Bun => {
 				// Serialize probing and draining the retry set so an install cannot miss a waiting plugin.
 				let mut waiting = WAITING_FOR_BUN.lock().await;
-				match find_bun().await {
+				match find_runtime(self).await {
 					Ok(executable) => {
 						if let Some(path) = retry_path {
 							waiting.remove(path);
@@ -59,7 +80,7 @@ impl JsRuntime {
 						if let Some(path) = retry_path {
 							waiting.insert(path.to_owned());
 						}
-						if !BUN_NOTICE_SHOWN.swap(true, Ordering::Relaxed) {
+						if !RUNTIME_NOTICE_SHOWN.swap(true, Ordering::Relaxed) {
 							crate::gui::bun_required();
 						}
 						return Err(error);
@@ -70,7 +91,11 @@ impl JsRuntime {
 
 		let mut command = host_command(&executable);
 		match self {
-			Self::Node => require_version(self, &executable).await?,
+			Self::Node => {}
+			Self::Deno => {
+				// Match the permissions of existing Node.js and Bun plugins, using their packaged dependencies.
+				command.args(["run", "--allow-all", "--no-config", "--no-lock", "--cached-only", "--node-modules-dir=manual", "--unstable-detect-cjs"]);
+			}
 			Self::Bun => {
 				command.args(["run", "--no-install"]);
 			}
@@ -81,15 +106,11 @@ impl JsRuntime {
 }
 
 pub fn env_override() -> Option<JsRuntime> {
-	match std::env::var("OPENDECK_JS_RUNTIME").as_deref().map(str::trim) {
-		Ok(value) if value.eq_ignore_ascii_case("bun") => Some(JsRuntime::Bun),
-		Ok(value) if value.eq_ignore_ascii_case("node") => Some(JsRuntime::Node),
-		_ => None,
-	}
+	std::env::var("OPENDECK_JS_RUNTIME").ok().as_deref().and_then(JsRuntime::from_id)
 }
 
 pub static SELECTED_RUNTIME: LazyLock<JsRuntime> = LazyLock::new(|| env_override().unwrap_or_else(|| crate::store::get_settings().value.js_runtime));
-static BUN_NOTICE_SHOWN: AtomicBool = AtomicBool::new(false);
+static RUNTIME_NOTICE_SHOWN: AtomicBool = AtomicBool::new(false);
 static WAITING_FOR_BUN: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 fn host_command(executable: &OsStr) -> Command {
@@ -110,30 +131,38 @@ fn host_command(executable: &OsStr) -> Command {
 	command
 }
 
-async fn find_bun() -> anyhow::Result<OsString> {
-	let bun = JsRuntime::Bun;
-	let executable = OsStr::new(bun.executable());
-	let path_error = match require_version(bun, executable).await {
+async fn find_runtime(runtime: JsRuntime) -> anyhow::Result<OsString> {
+	let name = runtime.id();
+	let executable = OsStr::new(name);
+	let path_error = match require_version(runtime, executable).await {
 		Ok(()) => return Ok(executable.to_owned()),
 		Err(error) => error,
 	};
 
 	let Some(home) = dirs::home_dir() else { return Err(path_error) };
-	let fallback = home.join(".bun").join("bin").join(format!("bun{}", std::env::consts::EXE_SUFFIX));
+	let fallback = home.join(format!(".{name}")).join("bin").join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
 	if !crate::shared::is_flatpak() && !fallback.is_file() {
 		return Err(path_error);
 	}
-	require_version(bun, fallback.as_os_str()).await.with_context(|| format!("{path_error:#} (PATH lookup)"))?;
+	require_version(runtime, fallback.as_os_str()).await.with_context(|| format!("{path_error:#} (PATH lookup)"))?;
 	Ok(fallback.into_os_string())
 }
 
-fn parse_version(output: &[u8]) -> anyhow::Result<Version> {
+fn parse_version(runtime: JsRuntime, output: &[u8]) -> anyhow::Result<Version> {
 	let value = std::str::from_utf8(output)?.trim();
+	let value = if runtime == JsRuntime::Deno {
+		value
+			.strip_prefix("deno ")
+			.and_then(|value| value.split_ascii_whitespace().next())
+			.context("expected Deno version banner")?
+	} else {
+		value
+	};
 	Ok(Version::parse(value.strip_prefix('v').unwrap_or(value))?)
 }
 
 fn check_version(runtime: JsRuntime, output: &[u8]) -> anyhow::Result<()> {
-	let version = parse_version(output).context("invalid runtime version output")?;
+	let version = parse_version(runtime, output).context("invalid runtime version output")?;
 	if version < runtime.minimum() {
 		bail!("found version {version}");
 	}
@@ -186,7 +215,7 @@ pub async fn install_bun() -> anyhow::Result<()> {
 
 	let waiting = {
 		let mut waiting = WAITING_FOR_BUN.lock().await;
-		find_bun().await.context("Bun is still unavailable after running the installer")?;
+		find_runtime(JsRuntime::Bun).await.context("Bun is still unavailable after running the installer")?;
 		std::mem::take(&mut *waiting)
 	};
 	for path in waiting {
@@ -209,5 +238,8 @@ mod tests {
 		assert!(check_version(JsRuntime::Bun, b"1.1.0-canary.1").is_err());
 		assert!(check_version(JsRuntime::Bun, b"1.10.0\n").is_ok());
 		assert!(check_version(JsRuntime::Bun, b"\xff").is_err());
+		assert!(check_version(JsRuntime::Deno, b"deno 2.9.9 (stable, release, x86_64-pc-windows-msvc)\r\nv8 15.8\r\n").is_ok());
+		assert!(check_version(JsRuntime::Deno, b"deno 1.40.1 (release)\n").is_err());
+		assert!(check_version(JsRuntime::Deno, b"bun 2.9.9\n").is_err());
 	}
 }

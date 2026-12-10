@@ -226,11 +226,11 @@ export component SettingsPage inherits Modal {
                     : @tr("Restart OpenDeck to apply changes.");
                 ComboBox {
                     width: 140px;
-                    model: ["Bun", "Node.js"];
+                    model: Backend.js-runtime-override == "" ? ["Deno", "Bun", "Node.js"] : [Backend.js-runtime-override];
                     enabled: Backend.js-runtime-override == "";
-                    current-index: (self.enabled ? s.use-node : Backend.js-runtime-override == "Node.js") ? 1 : 0;
+                    current-index: self.enabled ? (s.js-runtime == "node" ? 2 : s.js-runtime == "bun" ? 1 : 0) : 0;
                     selected => {
-                        s.use-node = self.current-index == 1;
+                        s.js-runtime = ["deno", "bun", "node"][self.current-index];
                         save();
                     }
                 }
@@ -596,12 +596,12 @@ export component NoticeCard inherits Modal {
             }
         }
     }
-    if Backend.notice-bun-installer: HorizontalLayout {
+    if Backend.notice-installation-guide != "": HorizontalLayout {
         spacing: Theme.space-s;
         alignment: start;
         Button2 {
-            text: @tr("Open Bun installation guide");
-            clicked => { Backend.open-url("https://bun.sh/docs/installation"); }
+            text: @tr("Open installation guide");
+            clicked => { Backend.open-url(Backend.notice-installation-guide); }
         }
     }
     if Backend.notice-bun-installer: CheckBox {

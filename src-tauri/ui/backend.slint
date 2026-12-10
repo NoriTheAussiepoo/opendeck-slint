@@ -119,7 +119,7 @@ export struct SettingsData {
     separatewine: bool,
     developer: bool,
     disableelgato: bool,
-    use-node: bool,
+    js-runtime: string,
 }
 
 export struct AppProfileRow {
@@ -169,6 +169,7 @@ export global Backend {
     in property <bool> notice-visible;
     in property <string> notice-title;
     in property <string> notice-body;
+    in property <string> notice-installation-guide;
     // When set, the notice asks a yes/no question instead.
     in property <bool> notice-confirm;
     in property <bool> notice-bun-installer;
