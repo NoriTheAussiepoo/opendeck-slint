@@ -584,11 +584,16 @@ export component NoticeCard inherits Modal {
 
     ScrollView {
         vertical-stretch: 1;
-        Text {
-            text: Backend.notice-body;
-            wrap: word-wrap;
-            font-size: Theme.font-m;
-            color: Theme.text-muted;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        VerticalLayout {
+            alignment: start;
+            Text {
+                text: Backend.notice-body;
+                wrap: word-wrap;
+                font-size: Theme.font-m;
+                color: Theme.text-muted;
+            }
         }
     }
     if Backend.notice-bun-installer: HorizontalLayout {
