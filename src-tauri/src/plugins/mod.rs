@@ -2,16 +2,13 @@ pub mod info_param;
 pub mod manifest;
 mod webserver;
 
-use crate::APP_HANDLE;
 use crate::built_info::TARGET;
 use crate::shared::{CATEGORIES, Category, config_dir, convert_icon, is_flatpak, log_dir};
 
 use std::collections::HashMap;
 use std::process::{Child, Command, Stdio};
-use std::sync::{LazyLock, mpsc};
+use std::sync::{LazyLock, OnceLock, mpsc};
 use std::{fs, path};
-
-use tauri::{AppHandle, Manager};
 
 use futures::StreamExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -24,10 +21,18 @@ pub enum PluginChildType {
 	Wine,
 	Native,
 	Node,
+	Webview,
+}
+
+static SPAWNER: OnceLock<mpsc::Sender<SpawnRequest>> = OnceLock::new();
+
+/// The channel to the thread that spawns plugin processes (see `initialise_plugins`).
+pub fn spawner() -> mpsc::Sender<SpawnRequest> {
+	SPAWNER.get().expect("plugins not initialised").clone()
 }
 
 enum PluginInstance {
-	Webview,
+	Webview(Child),
 	Wine(Child),
 	Native(Child),
 	Node(Child),
@@ -213,18 +218,9 @@ pub async fn initialise_plugin(path: path::PathBuf, spawner_tx: mpsc::Sender<Spa
 
 	if code_path.to_lowercase().ends_with(".html") || code_path.to_lowercase().ends_with(".htm") || code_path.to_lowercase().ends_with(".xhtml") {
 		let url = format!("http://127.0.0.1:{}/", *PORT_BASE + 2) + path.join(code_path).to_str().unwrap();
-		let window = tauri::WebviewWindowBuilder::new(APP_HANDLE.get().unwrap(), plugin_uuid.replace('.', "_"), tauri::WebviewUrl::External(url.parse()?))
-			.title(manifest.name)
-			.visible(false)
-			.build()?;
-
-		if fs::exists(path.join("debug")).unwrap_or(false) {
-			let _ = window.show();
-			window.open_devtools();
-		}
-
+		let debug = fs::exists(path.join("debug")).unwrap_or(false);
 		let info = info_param::make_info(plugin_uuid.to_owned(), manifest.version, false).await;
-		window.eval(format!(
+		let script = format!(
 			r#"const opendeckInit = () => {{
 				try {{
 					if (document.readyState !== "complete") throw new Error("not ready");
@@ -240,9 +236,19 @@ pub async fn initialise_plugin(path: path::PathBuf, spawner_tx: mpsc::Sender<Spa
 			uuid = plugin_uuid,
 			event = "registerPlugin",
 			info = serde_json::to_string(&info)?
-		))?;
+		);
+		let log_file = fs::File::create(log_dir().join("plugins").join(format!("{plugin_uuid}.log")))?;
+		let title = manifest.name;
 
-		INSTANCES.lock().await.insert(plugin_uuid, PluginInstance::Webview);
+		spawner_tx
+			.send(Box::new(move || {
+				let mut command = crate::webview_host::plugin_command(&title, &url, &script, debug)?;
+				command.stdout(Stdio::from(log_file.try_clone()?)).stderr(Stdio::from(log_file));
+				#[cfg(target_os = "linux")]
+				attach_parent_death_signal(&mut command);
+				Ok((plugin_uuid, PluginChildType::Webview, command))
+			}))
+			.map_err(|e| anyhow!(e.to_string()))?;
 	} else if code_path.to_lowercase().ends_with(".js") || code_path.to_lowercase().ends_with(".mjs") || code_path.to_lowercase().ends_with(".cjs") {
 		// Check for Node.js installation and version in one go.
 		let command = if is_flatpak() { "flatpak-spawn" } else { "node" };
@@ -355,7 +361,7 @@ pub async fn initialise_plugin(path: path::PathBuf, spawner_tx: mpsc::Sender<Spa
 	Ok(())
 }
 
-pub async fn deactivate_plugin(app: &AppHandle, uuid: &str) -> Result<(), anyhow::Error> {
+pub async fn deactivate_plugin(uuid: &str) -> Result<(), anyhow::Error> {
 	{
 		let mut namespaces = DEVICE_NAMESPACES.write().await;
 		if let Some((namespace, _)) = namespaces.clone().iter().find(|(_, plugin)| uuid == **plugin) {
@@ -373,13 +379,7 @@ pub async fn deactivate_plugin(app: &AppHandle, uuid: &str) -> Result<(), anyhow
 
 	if let Some(instance) = INSTANCES.lock().await.remove(uuid) {
 		match instance {
-			PluginInstance::Webview => {
-				if let Some(window) = app.get_webview_window(&uuid.replace('.', "_")) {
-					window.close()?;
-					tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-				}
-			}
-			PluginInstance::Node(mut child) | PluginInstance::Wine(mut child) | PluginInstance::Native(mut child) => {
+			PluginInstance::Webview(mut child) | PluginInstance::Node(mut child) | PluginInstance::Wine(mut child) | PluginInstance::Native(mut child) => {
 				child.kill()?;
 				child.wait()?;
 			}
@@ -397,9 +397,8 @@ pub async fn deactivate_plugins() {
 		instances.keys().cloned().collect::<Vec<_>>()
 	};
 
-	let app = APP_HANDLE.get().unwrap();
 	for uuid in uuids {
-		let _ = deactivate_plugin(app, &uuid).await;
+		let _ = deactivate_plugin(&uuid).await;
 	}
 }
 
@@ -412,7 +411,7 @@ pub fn initialise_plugins() {
 	let _ = fs::create_dir_all(&plugin_dir);
 	let _ = fs::create_dir_all(log_dir().join("plugins"));
 
-	if let Ok(Ok(entries)) = APP_HANDLE.get().unwrap().path().resolve("plugins", tauri::path::BaseDirectory::Resource).map(fs::read_dir) {
+	if let Some(Ok(entries)) = crate::shared::builtin_plugins_dir().map(fs::read_dir) {
 		for entry in entries.flatten() {
 			if let Err(error) = (|| -> Result<(), anyhow::Error> {
 				let builtin_version = semver::Version::parse(&serde_json::from_slice::<manifest::PluginManifest>(&fs::read(entry.path().join("manifest.json"))?)?.version)?;
@@ -451,7 +450,7 @@ pub fn initialise_plugins() {
 	};
 
 	let (tx, rx) = mpsc::channel::<SpawnRequest>();
-	APP_HANDLE.get().unwrap().manage(tx.clone());
+	let _ = SPAWNER.set(tx.clone());
 
 	// Use a dedicated spawner thread so that plugin processes don't die due to PR_SET_PDEATHSIG when the parent Tokio worker exits
 	std::thread::spawn(|| {
@@ -465,6 +464,7 @@ pub fn initialise_plugins() {
 								PluginChildType::Wine => PluginInstance::Wine(child),
 								PluginChildType::Native => PluginInstance::Native(child),
 								PluginChildType::Node => PluginInstance::Node(child),
+								PluginChildType::Webview => PluginInstance::Webview(child),
 							},
 						);
 					}
@@ -495,23 +495,6 @@ pub fn initialise_plugins() {
 			warn!("Failed to read entry of plugins directory: {}", error)
 		}
 	}
-
-	// On macOS, hidden WKWebView windows suspend JavaScript after ~7s.
-	// Periodically eval a no-op to keep them alive.
-	#[cfg(target_os = "macos")]
-	tokio::spawn(async {
-		use tauri::Manager;
-		let app = APP_HANDLE.get().unwrap();
-		loop {
-			tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-			let instances = INSTANCES.lock().await;
-			for (uuid, _) in instances.iter().filter(|(_, instance)| matches!(instance, PluginInstance::Webview)) {
-				if let Some(window) = app.get_webview_window(&uuid.replace('.', "_")) {
-					let _ = window.eval("void(0);");
-				}
-			}
-		}
-	});
 }
 
 /// Start the WebSocket server that plugins communicate with.

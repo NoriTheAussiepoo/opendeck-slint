@@ -8,8 +8,6 @@ use crate::shared::{CATEGORIES, Category, DEVICES, DeviceInfo};
 
 use std::collections::HashMap;
 
-use font_loader::system_fonts;
-use tauri::{Emitter, Manager, command};
 
 #[derive(Debug, serde_with::SerializeDisplay, serde::Deserialize)]
 pub struct Error {
@@ -48,32 +46,26 @@ impl From<anyhow::Error> for Error {
 	}
 }
 
-#[command]
-pub async fn restart(app: tauri::AppHandle) {
-	crate::shared::restart(&app);
+pub async fn restart() {
+	crate::shared::restart();
 }
 
-#[command]
 pub async fn get_devices() -> dashmap::DashMap<String, DeviceInfo> {
 	DEVICES.clone()
 }
 
 pub async fn update_devices() {
-	let app = crate::APP_HANDLE.get().unwrap();
-	let _ = app.get_webview_window("main").unwrap().emit("devices", DEVICES.clone());
+	crate::ui::emit(crate::ui::UiEvent::Devices);
 }
 
-#[command]
 pub async fn get_port_base() -> u16 {
 	*crate::plugins::PORT_BASE
 }
 
-#[command]
 pub async fn get_categories() -> HashMap<String, Category> {
 	CATEGORIES.read().await.clone()
 }
 
-#[command]
 pub async fn get_localisations(locale: &str) -> Result<HashMap<String, serde_json::Value>, Error> {
 	let mut localisations: HashMap<String, serde_json::Value> = HashMap::new();
 
@@ -100,24 +92,20 @@ pub async fn get_localisations(locale: &str) -> Result<HashMap<String, serde_jso
 	Ok(localisations)
 }
 
-#[command]
 pub async fn get_applications() -> Vec<String> {
 	crate::application_watcher::APPLICATIONS.read().await.clone()
 }
 
-#[command]
 pub async fn get_application_profiles() -> crate::application_watcher::ApplicationProfiles {
 	crate::application_watcher::APPLICATION_PROFILES.read().await.value.clone()
 }
 
-#[command]
 pub async fn set_application_profiles(value: crate::application_watcher::ApplicationProfiles) -> Result<(), Error> {
 	let mut store = crate::application_watcher::APPLICATION_PROFILES.write().await;
 	store.value = value;
 	Ok(store.save()?)
 }
 
-#[command]
 pub fn get_fonts() -> Vec<String> {
-	system_fonts::query_all()
+	crate::render::font_families()
 }

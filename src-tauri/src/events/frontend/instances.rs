@@ -3,11 +3,9 @@ use super::Error;
 use crate::shared::{Action, ActionContext, ActionInstance, ActionState, Context, config_dir};
 use crate::store::profiles::{LocksMut, acquire_locks, acquire_locks_mut, get_instance_mut, get_slot, get_slot_mut, save_profile_now};
 
-use tauri::{AppHandle, Emitter, Manager, command};
 use tokio::fs::remove_dir_all;
 
-#[command]
-pub async fn create_instance(app: AppHandle, mut action: Action, context: Context) -> Result<Option<ActionInstance>, Error> {
+pub async fn create_instance(mut action: Action, context: Context) -> Result<Option<ActionInstance>, Error> {
 	if !action.controllers.contains(&context.controller) {
 		return Ok(None);
 	}
@@ -41,7 +39,7 @@ pub async fn create_instance(app: AppHandle, mut action: Action, context: Contex
 				image: "opendeck/toggle-action.png".to_owned(),
 				..Default::default()
 			});
-			let _ = update_state(&app, parent.context.clone(), &mut locks).await;
+			let _ = update_state(parent.context.clone(), &mut locks).await;
 		}
 
 		save_profile_now(&context.device, &mut locks).await?;
@@ -50,6 +48,7 @@ pub async fn create_instance(app: AppHandle, mut action: Action, context: Contex
 
 		let locks = acquire_locks().await;
 		let slot = get_slot(&context, &locks).await?.clone();
+		crate::display::refresh(context);
 		Ok(slot)
 	} else {
 		let instance = ActionInstance {
@@ -70,6 +69,7 @@ pub async fn create_instance(app: AppHandle, mut action: Action, context: Contex
 
 		save_profile_now(&context.device, &mut locks).await?;
 		let _ = crate::events::outbound::will_appear::will_appear(&instance).await;
+		crate::display::refresh(context);
 
 		Ok(slot)
 	}
@@ -83,7 +83,6 @@ fn instance_images_dir(context: &ActionContext) -> std::path::PathBuf {
 		.join(format!("{}.{}.{}", context.controller, context.position, context.index))
 }
 
-#[command]
 pub async fn move_instance(source: Context, destination: Context, retain: bool) -> Result<Option<ActionInstance>, Error> {
 	if source.controller != destination.controller {
 		return Ok(None);
@@ -154,11 +153,12 @@ pub async fn move_instance(source: Context, destination: Context, retain: bool) 
 	let _ = crate::events::outbound::will_appear::will_appear(&new).await;
 
 	save_profile_now(&destination.device, &mut locks).await?;
+	crate::display::refresh(source);
+	crate::display::refresh(destination);
 
 	Ok(Some(new))
 }
 
-#[command]
 pub async fn remove_instance(context: ActionContext) -> Result<(), Error> {
 	let mut locks = acquire_locks_mut().await;
 	let slot = get_slot_mut(&(&context).into(), &mut locks).await?;
@@ -206,46 +206,36 @@ pub async fn remove_instance(context: ActionContext) -> Result<(), Error> {
 			}
 			if !children.is_empty() {
 				instance.states.pop();
-				let _ = update_state(crate::APP_HANDLE.get().unwrap(), instance.context.clone(), &mut locks).await;
+				let _ = update_state(instance.context.clone(), &mut locks).await;
 			}
 		}
 	}
 
 	save_profile_now(&context.device, &mut locks).await?;
+	crate::display::refresh((&context).into());
 
 	Ok(())
 }
 
-#[derive(Clone, serde::Serialize)]
-struct UpdateStateEvent {
-	context: ActionContext,
-	contents: Option<ActionInstance>,
-}
-
-pub async fn update_state(app: &AppHandle, context: ActionContext, locks: &mut LocksMut<'_>) -> Result<(), anyhow::Error> {
-	let window = app.get_webview_window("main").unwrap();
-	window.emit(
-		"update_state",
-		UpdateStateEvent {
-			contents: get_instance_mut(&context, locks).await?.cloned(),
-			context,
-		},
-	)?;
+/// Tells the UI an instance changed and re-renders its slot on the device.
+pub async fn update_state(context: ActionContext, locks: &mut LocksMut<'_>) -> Result<(), anyhow::Error> {
+	let contents = get_instance_mut(&context, locks).await?.cloned();
+	crate::display::refresh((&context).into());
+	crate::ui::emit(crate::ui::UiEvent::UpdateState { context, contents });
 	Ok(())
 }
 
-#[command]
 pub async fn set_state(context: ActionContext, index: u16, state: ActionState) -> Result<(), Error> {
 	let mut locks = acquire_locks_mut().await;
 	let reference = get_instance_mut(&context, &mut locks).await?.unwrap();
 	reference.states[index as usize] = state;
 	let clone = reference.clone();
 	save_profile_now(&context.device, &mut locks).await?;
+	crate::display::refresh((&context).into());
 	crate::events::outbound::states::title_parameters_did_change(&clone, index).await?;
 	Ok(())
 }
 
-#[command]
 pub async fn set_child_delay(parent_context: ActionContext, index: usize, delay_ms: u64) -> Result<serde_json::Value, Error> {
 	let mut locks = acquire_locks_mut().await;
 	let Some(parent) = get_instance_mut(&parent_context, &mut locks).await? else {
@@ -273,18 +263,6 @@ pub async fn set_child_delay(parent_context: ActionContext, index: usize, delay_
 	Ok(parent_settings)
 }
 
-#[command]
-pub async fn update_image(context: Context, image: Option<String>) {
-	if Some(&context.profile) != crate::store::profiles::DEVICE_STORES.write().await.get_selected_profile(&context.device).ok().as_ref() {
-		return;
-	}
-
-	if let Err(error) = crate::events::outbound::devices::update_image(context, image).await {
-		log::warn!("Failed to update device image: {}", error);
-	}
-}
-
-#[command]
 pub async fn trigger_virtual_press(context: Context) -> Result<(), Error> {
 	let event = || crate::events::inbound::PayloadEvent {
 		payload: crate::events::inbound::devices::PressPayload {
@@ -309,14 +287,8 @@ pub async fn trigger_virtual_press(context: Context) -> Result<(), Error> {
 	Ok(())
 }
 
-#[derive(Clone, serde::Serialize)]
-struct KeyMovedEvent {
-	context: Context,
-	pressed: bool,
-}
-
-pub async fn key_moved(app: &AppHandle, context: Context, pressed: bool) -> Result<(), anyhow::Error> {
-	let window = app.get_webview_window("main").unwrap();
-	window.emit("key_moved", KeyMovedEvent { context, pressed })?;
+/// Shows a slot as pressed (shrunk) or released, on the device and in the UI.
+pub async fn key_moved(context: Context, pressed: bool) -> Result<(), anyhow::Error> {
+	crate::display::set_pressed(context, pressed);
 	Ok(())
 }

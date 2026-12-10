@@ -1,0 +1,192 @@
+// The device: its keys, dials, touch points and touch strip, as drop targets for actions.
+
+import { Theme } from "theme.slint";
+import { Icon } from "widgets.slint";
+import { Backend, SlotItem } from "backend.slint";
+
+component Slot inherits Rectangle {
+    in property <SlotItem> slot;
+    in property <length> size: 72px;
+    in property <bool> round;
+    in property <bool> strip;
+    in property <bool> touchpoint;
+
+    property <bool> selected: Backend.selected-controller == slot.controller && Backend.selected-position == slot.position;
+
+    width: strip ? size * 248 / 58 * 0.85 : size;
+    height: strip ? size * 0.85 : size;
+    border-radius: round ? self.height / 2 : strip ? Theme.radius-m : Theme.radius-l;
+    background: slot.has-action ? Theme.key-face : Theme.key-empty;
+    border-width: selected || drop.has-drag ? 2px : 1px;
+    border-color: drop.has-drag ? Theme.success : selected ? Theme.accent : touch.has-hover ? Theme.border-strong : Theme.border;
+    clip: true;
+    animate border-color { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: (slot.controller == "Encoder" ? "Dial " : slot.controller == "Infobar" ? "Touch strip " : touchpoint ? "Touch point " : "Key ") + (slot.position + 1) + (slot.has-action ? ": " + slot.name : "");
+    accessible-action-default => { Backend.select-slot(slot.controller, slot.position); }
+
+    if slot.has-action: Image {
+        x: parent.border-width;
+        y: parent.border-width;
+        width: parent.width - 2 * parent.border-width;
+        height: parent.height - 2 * parent.border-width;
+        source: slot.image;
+        image-fit: fill;
+        image-rendering: smooth;
+    }
+
+    if !slot.has-action && touchpoint: Rectangle {
+        width: 50%;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.border-strong;
+    }
+
+    if !slot.has-action && !touchpoint: Icon {
+        source: @image-url("icons/plus.svg");
+        width: 14px;
+        height: 14px;
+        tint: touch.has-hover ? Theme.text-faint : transparent;
+    }
+
+    drag := DragArea {
+        enabled: slot.has-action;
+        allow-move: true;
+        allow-copy: true;
+        data: Backend.slot-drag-data(slot.controller, slot.position);
+        drag-image: slot.image;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Backend.select-slot(slot.controller, slot.position); }
+            double-clicked => { Backend.press-slot(slot.controller, slot.position); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    Backend.select-slot(slot.controller, slot.position);
+                }
+            }
+        }
+    }
+
+    drop := DropArea {
+        can-drop(e) => {
+            if Backend.can-drop-on-slot(e.data, slot.controller, slot.position) {
+                return e.proposed-action == DragAction.none ? DragAction.copy : e.proposed-action;
+            }
+            DragAction.none
+        }
+        dropped(e) => {
+            Backend.drop-on-slot(e.data, slot.controller, slot.position, e.proposed-action == DragAction.copy);
+            e.proposed-action
+        }
+    }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: @tr("Edit");
+                enabled: slot.has-action;
+                activated => { Backend.select-slot(slot.controller, slot.position); }
+            }
+            MenuItem {
+                title: @tr("Copy");
+                enabled: slot.has-action;
+                activated => { Backend.copy-slot(slot.controller, slot.position); }
+            }
+            MenuItem {
+                title: @tr("Paste");
+                enabled: Backend.has-copied && !slot.has-action;
+                activated => { Backend.paste-slot(slot.controller, slot.position); }
+            }
+            MenuItem {
+                title: @tr("Test press");
+                enabled: slot.has-action;
+                activated => { Backend.press-slot(slot.controller, slot.position); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Delete");
+                enabled: slot.has-action;
+                activated => { Backend.clear-slot(slot.controller, slot.position); }
+            }
+        }
+    }
+}
+
+export component DeviceView inherits Rectangle {
+    property <int> rows: Backend.current-device >= 0 ? Backend.devices[Backend.current-device].rows : 0;
+    property <int> columns: max(1, Backend.key-columns);
+    property <int> key-count: rows * columns;
+    property <length> gap: 12px;
+    // Shrink keys on big devices so the whole device stays visible.
+    property <length> key-size: clamp((self.width - 96px - (columns - 1) * gap) / columns, 44px, 84px);
+
+    background: transparent;
+
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            body := Rectangle {
+                background: Theme.device-body;
+                border-radius: 28px;
+                border-width: 1px;
+                border-color: Theme.border;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: #00000080;
+                drop-shadow-offset-y: 8px;
+
+                VerticalLayout {
+                    padding: 28px;
+                    spacing: 20px;
+
+                    // Keys
+                    if key-count > 0: VerticalLayout {
+                        spacing: gap;
+                        for r in rows: HorizontalLayout {
+                            spacing: gap;
+                            alignment: center;
+                            for c in columns: Slot {
+                                slot: Backend.keys[r * columns + c];
+                                size: key-size;
+                            }
+                        }
+                    }
+
+                    // Touch strip (Stream Deck Neo)
+                    if Backend.infobars.length > 0: HorizontalLayout {
+                        spacing: gap;
+                        alignment: center;
+                        for s in Backend.infobars: Slot {
+                            slot: s;
+                            size: key-size;
+                            strip: true;
+                        }
+                    }
+
+                    // Touch points
+                    if Backend.keys.length > key-count: HorizontalLayout {
+                        spacing: gap;
+                        alignment: center;
+                        for i in Backend.keys.length - key-count: Slot {
+                            slot: Backend.keys[key-count + i];
+                            size: key-size * 0.6;
+                            touchpoint: true;
+                        }
+                    }
+
+                    // Dials
+                    if Backend.encoders.length > 0: HorizontalLayout {
+                        spacing: gap;
+                        alignment: center;
+                        for e in Backend.encoders: Slot {
+                            slot: e;
+                            size: key-size;
+                            round: true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

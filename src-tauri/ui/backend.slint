@@ -1,0 +1,226 @@
+// The data the Rust side pushes into the UI, and the requests the UI makes of it.
+
+export struct DeviceItem {
+    id: string,
+    name: string,
+    rows: int,
+    columns: int,
+    encoders: int,
+    touchpoints: int,
+    infobars: int,
+}
+
+export struct SlotItem {
+    controller: string,
+    position: int,
+    image: image,
+    has-action: bool,
+    name: string,
+    // "multi" / "toggle" for parent actions.
+    parent: string,
+}
+
+export struct ProfileItem {
+    id: string,
+    // The part after the folder ("Folder/Name" -> "Name").
+    name: string,
+    folder: string,
+}
+
+export struct ActionItem {
+    uuid: string,
+    plugin: string,
+    name: string,
+    tooltip: string,
+    icon: image,
+    keypad: bool,
+    encoder: bool,
+}
+
+export struct CategoryItem {
+    name: string,
+    icon: image,
+    actions: [ActionItem],
+}
+
+export struct PluginItem {
+    id: string,
+    name: string,
+    author: string,
+    version: string,
+    icon: image,
+    builtin: bool,
+    registered: bool,
+    has-settings: bool,
+}
+
+export struct CatalogueItem {
+    id: string,
+    name: string,
+    author: string,
+    description: string,
+    repository: string,
+    installed: bool,
+    // "openaction" (GitHub releases) or "archive" (repackaged Elgato plugin).
+    source: string,
+}
+
+// The state being edited in the inspector.
+export struct StateData {
+    image: image,
+    text: string,
+    show: bool,
+    family: string,
+    style: string,
+    size: int,
+    colour: string,
+    stroke-colour: string,
+    stroke-size: int,
+    alignment: string,
+    underline: bool,
+    background: string,
+    image-scale: int,
+}
+
+export struct ChildItem {
+    context: string,
+    name: string,
+    icon: image,
+    delay: int,
+}
+
+export struct InspectorData {
+    // Nothing selected / empty slot selected / instance selected.
+    has-slot: bool,
+    has-instance: bool,
+    slot-label: string,
+    context: string,
+    action-name: string,
+    plugin-name: string,
+    icon: image,
+    has-property-inspector: bool,
+    state-count: int,
+    current-state: int,
+    // "multi" / "toggle" / "".
+    parent: string,
+    children: [ChildItem],
+}
+
+export struct SettingsData {
+    language: string,
+    brightness: int,
+    sleep-timeout-minutes: int,
+    sleep-when-computer-locked: bool,
+    rotation: int,
+    background: bool,
+    autolaunch: bool,
+    updatecheck: bool,
+    statistics: bool,
+    separatewine: bool,
+    developer: bool,
+    disableelgato: bool,
+}
+
+export struct AppProfileRow {
+    application: string,
+    profile: string,
+}
+
+export global Backend {
+    // Devices and profiles.
+    in property <[DeviceItem]> devices;
+    in property <int> current-device: -1;
+    in property <[ProfileItem]> profiles;
+    in property <string> current-profile;
+    in property <[string]> profile-ids;
+    in property <[SlotItem]> keys;
+    in property <[SlotItem]> encoders;
+    in property <[SlotItem]> infobars;
+    in property <int> key-columns: 5;
+
+    // The selected slot.
+    in property <string> selected-controller;
+    in property <int> selected-position: -1;
+    in property <InspectorData> inspector;
+    in property <StateData> state;
+    in property <int> edited-state;
+    in property <[string]> fonts;
+    in property <bool> has-copied;
+
+    // Action library.
+    in property <[CategoryItem]> categories;
+    in-out property <string> search;
+
+    // Plugins.
+    in property <[PluginItem]> plugins;
+    in property <[CatalogueItem]> catalogue;
+    in property <bool> catalogue-loading;
+    in property <string> busy-message;
+
+    // Settings.
+    in property <SettingsData> settings;
+    in property <string> build-info;
+    in property <[string]> applications;
+    in property <[AppProfileRow]> application-profiles;
+
+    // Notices (one at a time).
+    in property <bool> notice-visible;
+    in property <string> notice-title;
+    in property <string> notice-body;
+    // When set, the notice asks a yes/no question instead.
+    in property <bool> notice-confirm;
+
+    callback select-device(int);
+    callback select-profile(string);
+    callback new-profile(string);
+    callback rename-profile(string, string);
+    callback duplicate-profile(string);
+    callback delete-profile(string);
+
+    callback select-slot(string, int);
+    callback select-child(string);
+    callback press-slot(string, int);
+    callback clear-slot(string, int);
+    callback copy-slot(string, int);
+    callback paste-slot(string, int);
+    callback open-property-inspector();
+    callback set-state-index(int);
+    callback set-current-state(int);
+    callback edit-state(string, string);
+    callback choose-image();
+    callback reset-image();
+    callback set-child-delay(int, int);
+    callback remove-child(string);
+
+    // Drag and drop.
+    pure callback action-drag-data(string) -> data-transfer;
+    pure callback slot-drag-data(string, int) -> data-transfer;
+    pure callback can-drop-on-slot(data-transfer, string, int) -> bool;
+    callback drop-on-slot(data-transfer, string, int, bool);
+    pure callback can-drop-on-parent(data-transfer) -> bool;
+    callback drop-on-parent(data-transfer);
+    pure callback can-drop-file(data-transfer) -> bool;
+    callback drop-file(data-transfer);
+
+    callback search-changed(string);
+
+    callback refresh-plugins();
+    callback load-catalogue();
+    callback install-plugin-file();
+    callback install-from-catalogue(string, string);
+    callback remove-plugin(string);
+    callback reload-plugin(string);
+    callback plugin-settings(string);
+
+    callback set-settings(SettingsData);
+    callback set-application-profile(string, string);
+    callback remove-application-profile(string);
+    callback open-config-directory();
+    callback open-log-directory();
+    callback backup-config();
+    callback restore-config();
+    callback restart();
+    callback open-url(string);
+
+    callback notice-answered(bool);
+}

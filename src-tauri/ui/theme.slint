@@ -1,0 +1,53 @@
+// Colours, sizes and type scale shared by every part of the UI.
+
+export global Theme {
+    // Surfaces, darkest first.
+    out property <color> base: #0f1115;
+    out property <color> panel: #161920;
+    out property <color> raised: #1d212a;
+    out property <color> hover: #262b36;
+    out property <color> pressed: #2e3441;
+    out property <color> border: #2a2f3a;
+    out property <color> border-strong: #3a4150;
+
+    out property <color> text: #e7eaf0;
+    out property <color> text-muted: #9aa3b2;
+    out property <color> text-faint: #6b7383;
+
+    out property <color> accent: #5b8cff;
+    out property <color> accent-hover: #7aa2ff;
+    out property <color> accent-soft: #5b8cff26;
+    out property <color> danger: #ff6b6b;
+    out property <color> danger-soft: #ff6b6b22;
+    out property <color> success: #3ecf8e;
+    out property <color> warning: #f5b544;
+
+    out property <color> key-face: #000000;
+    out property <color> key-empty: #12151b;
+    out property <color> device-body: #0b0d11;
+
+    out property <length> radius-s: 6px;
+    out property <length> radius-m: 10px;
+    out property <length> radius-l: 16px;
+
+    out property <length> space-xs: 4px;
+    out property <length> space-s: 8px;
+    out property <length> space-m: 12px;
+    out property <length> space-l: 16px;
+    out property <length> space-xl: 24px;
+
+    out property <length> font-s: 12px;
+    out property <length> font-m: 13px;
+    out property <length> font-l: 15px;
+    out property <length> font-xl: 20px;
+
+    out property <duration> quick: 120ms;
+}
+
+// Helpers implemented in Rust.
+export global Util {
+    // Parses "#rgb", "#rrggbb" or "#rrggbbaa"; transparent if invalid.
+    pure callback parse-color(string) -> color;
+    // Case-insensitive substring test.
+    pure callback contains(string, string) -> bool;
+}

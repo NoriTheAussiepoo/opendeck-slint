@@ -1,7 +1,5 @@
 use super::{ContextEvent, PayloadEvent};
 
-use tauri::{Emitter, Manager};
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -31,14 +29,12 @@ pub async fn log_message(uuid: Option<&str>, mut event: PayloadEvent<LogMessageE
 }
 
 pub async fn show_alert(event: ContextEvent) -> Result<(), anyhow::Error> {
-	let app = crate::APP_HANDLE.get().unwrap();
-	app.get_webview_window("main").unwrap().emit("show_alert", event.context)?;
+	crate::display::show_alert(event.context);
 	Ok(())
 }
 
 pub async fn show_ok(event: ContextEvent) -> Result<(), anyhow::Error> {
-	let app = crate::APP_HANDLE.get().unwrap();
-	app.get_webview_window("main").unwrap().emit("show_ok", event.context)?;
+	crate::display::show_ok(event.context);
 	Ok(())
 }
 
@@ -49,8 +45,7 @@ pub struct SwitchProfileEvent {
 }
 
 pub async fn switch_profile(event: SwitchProfileEvent) -> Result<(), anyhow::Error> {
-	let app_handle = crate::APP_HANDLE.get().unwrap();
-	app_handle.get_webview_window("main").unwrap().emit("switch_profile", event)?;
+	crate::events::frontend::profiles::switch_profile(event.device, event.profile).await?;
 	Ok(())
 }
 
@@ -61,7 +56,15 @@ pub struct DeviceBrightnessEvent {
 }
 
 pub async fn device_brightness(event: DeviceBrightnessEvent) -> Result<(), anyhow::Error> {
-	let app_handle = crate::APP_HANDLE.get().unwrap();
-	app_handle.get_webview_window("main").unwrap().emit("device_brightness", event)?;
+	let mut settings = crate::store::get_settings().value;
+	let value = settings.brightness as i16;
+	let value = match event.action.as_str() {
+		"increase" => value + event.value as i16,
+		"decrease" => value - event.value as i16,
+		_ => event.value as i16,
+	};
+	settings.brightness = value.clamp(0, 100) as u8;
+	crate::events::frontend::settings::set_settings(settings).await?;
+	crate::ui::emit(crate::ui::UiEvent::SettingsChanged);
 	Ok(())
 }

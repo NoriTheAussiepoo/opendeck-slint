@@ -9,7 +9,6 @@ use serde_inline_default::serde_inline_default;
 use anyhow::{Result, bail};
 use dashmap::DashMap;
 use streamdeck_strip_render::{get_incremental_renderer, strip_renderer::StripRenderer};
-use tauri::Manager;
 use tokio::sync::RwLock;
 
 pub const PRODUCT_NAME: &str = include_str!("../../product_name.txt").trim_ascii();
@@ -47,16 +46,40 @@ pub struct DeviceInfo {
 
 pub static DEVICES: LazyLock<DashMap<String, DeviceInfo>> = LazyLock::new(DashMap::new);
 
-/// Get the application configuration directory.
+/// Get the application configuration directory (the same one the Tauri builds used, so existing data carries over).
 pub fn config_dir() -> std::path::PathBuf {
-	let app_handle = crate::APP_HANDLE.get().unwrap();
-	app_handle.path().app_config_dir().unwrap()
+	static DIR: LazyLock<std::path::PathBuf> = LazyLock::new(|| dirs::config_dir().expect("no configuration directory").join("opendeck"));
+	DIR.clone()
 }
 
 /// Get the application log directory.
 pub fn log_dir() -> std::path::PathBuf {
-	let app_handle = crate::APP_HANDLE.get().unwrap();
-	app_handle.path().app_log_dir().unwrap()
+	static DIR: LazyLock<std::path::PathBuf> = LazyLock::new(|| {
+		#[cfg(target_os = "macos")]
+		return dirs::home_dir().expect("no home directory").join("Library/Logs/opendeck");
+		#[cfg(not(target_os = "macos"))]
+		return dirs::data_local_dir().expect("no local data directory").join("opendeck").join("logs");
+	});
+	DIR.clone()
+}
+
+/// Get the directory holding the builtin plugins shipped with the application, if any.
+pub fn builtin_plugins_dir() -> Option<std::path::PathBuf> {
+	let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+	let mut candidates = vec![exe_dir.join("plugins")];
+	#[cfg(target_os = "linux")]
+	candidates.push(std::path::PathBuf::from("/usr/lib/OpenDeck/plugins"));
+	#[cfg(debug_assertions)]
+	candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("plugins"));
+	candidates.into_iter().find(|p| p.is_dir())
+}
+
+/// List the builtin plugin directory names.
+pub fn builtin_plugin_ids() -> Vec<String> {
+	builtin_plugins_dir()
+		.and_then(|dir| std::fs::read_dir(dir).ok())
+		.map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+		.unwrap_or_default()
 }
 
 /// Get whether or not the application is running inside the Flatpak sandbox.
@@ -64,12 +87,13 @@ pub fn is_flatpak() -> bool {
 	var("FLATPAK_ID").is_ok() || var("container").map(|x| x.to_lowercase().trim() == "flatpak").unwrap_or(false)
 }
 
-/// Restart the application.
-pub fn restart(app: &tauri::AppHandle) -> ! {
-	#[cfg(windows)]
-	futures::executor::block_on(crate::plugins::deactivate_plugins());
-
-	app.restart()
+/// Restart the application: start a new process with the same arguments, then exit this one.
+pub fn restart() -> ! {
+	if let Ok(exe) = std::env::current_exe() {
+		// The new process waits for this one to stop listening before it takes over as the single instance.
+		let _ = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env("OPENDECK_RESTARTING", "1").spawn();
+	}
+	crate::exit(0)
 }
 
 /// Convert an icon specified in a plugin manifest to its full path.
@@ -362,7 +386,7 @@ pub struct TriggerDescription {
 }
 
 /// Location metadata of a slot.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Context {
 	pub device: String,
 	pub profile: String,
@@ -371,7 +395,7 @@ pub struct Context {
 }
 
 /// Information about the slot and index an instance is located in.
-#[derive(Clone, PartialEq, Eq, Hash, serde_with::SerializeDisplay, serde_with::DeserializeFromStr)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde_with::SerializeDisplay, serde_with::DeserializeFromStr)]
 pub struct ActionContext {
 	pub device: String,
 	pub profile: String,

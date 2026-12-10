@@ -1,0 +1,168 @@
+// OpenDeck's window and tray icon.
+
+import { Theme, Util } from "theme.slint";
+import { Button2, Icon } from "widgets.slint";
+import { Backend } from "backend.slint";
+import { Sidebar } from "sidebar.slint";
+import { DeviceView } from "device.slint";
+import { Library } from "library.slint";
+import { Inspector } from "inspector.slint";
+import { SettingsPage, PluginsPage, AppProfilesPage, NoticeCard } from "dialogs.slint";
+
+export { Theme, Util, Backend }
+
+component NoDevices inherits VerticalLayout {
+    alignment: center;
+    spacing: Theme.space-m;
+    padding: Theme.space-xl;
+
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            source: @image-url("icons/device.svg");
+            width: 48px;
+            height: 48px;
+            tint: Theme.text-faint;
+        }
+    }
+    Text {
+        text: @tr("No devices detected");
+        horizontal-alignment: center;
+        font-size: Theme.font-xl;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    Text {
+        text: @tr("Make sure your devices are connected properly and you have permission to access them. On Linux, check that the udev rules are installed. Some devices need a plugin that adds support for them.");
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        font-size: Theme.font-m;
+        color: Theme.text-muted;
+    }
+    HorizontalLayout {
+        alignment: center;
+        Button2 {
+            text: @tr("Restart OpenDeck");
+            icon: @image-url("icons/refresh.svg");
+            clicked => { Backend.restart(); }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    property <int> page: 0; // 0 none, 1 settings, 2 plugins, 3 application profiles
+
+    title: "OpenDeck";
+    icon: @image-url("app-icon.png");
+    min-width: 960px;
+    min-height: 620px;
+    preferred-width: 1240px;
+    preferred-height: 780px;
+    background: Theme.base;
+    default-font-size: Theme.font-m;
+
+    public function show-page(p: int) {
+        page = p;
+    }
+
+    // Plugin files dropped from a file manager. Declared first so the slots' drop areas sit above it.
+    DropArea {
+        can-drop(e) => { Backend.can-drop-file(e.data) ? DragAction.copy : DragAction.none }
+        dropped(e) => {
+            Backend.drop-file(e.data);
+            DragAction.copy
+        }
+    }
+
+    HorizontalLayout {
+        Sidebar {
+            open-plugins => {
+                Backend.refresh-plugins();
+                page = 2;
+            }
+            open-settings => { page = 1; }
+            open-app-profiles => { page = 3; }
+        }
+
+        if Backend.devices.length == 0: NoDevices {
+            horizontal-stretch: 1;
+        }
+
+        if Backend.devices.length > 0: VerticalLayout {
+            horizontal-stretch: 1;
+            padding: Theme.space-l;
+            spacing: Theme.space-l;
+
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                Text {
+                    text: Backend.current-device >= 0 ? Backend.devices[Backend.current-device].name : "";
+                    vertical-alignment: center;
+                    font-size: Theme.font-xl;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "· " + Backend.current-profile;
+                    vertical-alignment: center;
+                    font-size: Theme.font-xl;
+                    color: Theme.text-faint;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            DeviceView {
+                vertical-stretch: 1;
+                min-height: 220px;
+            }
+
+            Inspector {
+                height: clamp(parent.height * 0.42, 220px, 400px);
+            }
+        }
+
+        Library { }
+    }
+
+    if page == 1: SettingsPage {
+        close => { page = 0; }
+    }
+    if page == 2: PluginsPage {
+        close => { page = 0; }
+    }
+    if page == 3: AppProfilesPage {
+        close => { page = 0; }
+    }
+    if Backend.notice-visible: NoticeCard { }
+}
+
+export component Tray inherits SystemTrayIcon {
+    callback show-window();
+    callback hide-window();
+    callback restart();
+    callback quit();
+
+    icon: @image-url("app-icon.png");
+    tooltip: "OpenDeck";
+    clicked => { root.show-window(); }
+
+    Menu {
+        MenuItem {
+            title: @tr("Show");
+            activated => { root.show-window(); }
+        }
+        MenuItem {
+            title: @tr("Hide");
+            activated => { root.hide-window(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: @tr("Restart");
+            activated => { root.restart(); }
+        }
+        MenuItem {
+            title: @tr("Quit");
+            activated => { root.quit(); }
+        }
+    }
+}
