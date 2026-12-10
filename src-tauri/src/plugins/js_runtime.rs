@@ -15,6 +15,9 @@ use tokio::sync::Mutex;
 #[serde(rename_all = "lowercase")]
 pub enum JsRuntime {
 	Node,
+	// The Deno experiment is selected through OPENDECK_JS_RUNTIME only.
+	#[serde(skip)]
+	Deno,
 	#[default]
 	#[serde(other)]
 	Bun,
@@ -25,6 +28,7 @@ impl JsRuntime {
 		match self {
 			Self::Bun => "Bun",
 			Self::Node => "Node.js",
+			Self::Deno => "Deno",
 		}
 	}
 
@@ -32,6 +36,7 @@ impl JsRuntime {
 		match self {
 			Self::Bun => "bun",
 			Self::Node => "node",
+			Self::Deno => "deno",
 		}
 	}
 
@@ -39,12 +44,17 @@ impl JsRuntime {
 		match self {
 			Self::Bun => Version::new(1, 1, 0),
 			Self::Node => Version::new(20, 0, 0),
+			Self::Deno => Version::new(2, 9, 0),
 		}
 	}
 
 	pub async fn plugin_command(self, entry: &Path, retry_path: Option<&Path>) -> anyhow::Result<Command> {
 		let executable = match self {
-			Self::Node => self.executable().into(),
+			Self::Node | Self::Deno => {
+				let executable = OsStr::new(self.executable());
+				require_version(self, executable).await?;
+				executable.to_owned()
+			}
 			Self::Bun => {
 				// Serialize probing and draining the retry set so an install cannot miss a waiting plugin.
 				let mut waiting = WAITING_FOR_BUN.lock().await;
@@ -70,7 +80,11 @@ impl JsRuntime {
 
 		let mut command = host_command(&executable);
 		match self {
-			Self::Node => require_version(self, &executable).await?,
+			Self::Node => {}
+			Self::Deno => {
+				// Match the permissions of existing Node.js and Bun plugins, using their packaged dependencies.
+				command.args(["run", "--allow-all", "--no-config", "--no-lock", "--cached-only", "--node-modules-dir=manual", "--unstable-detect-cjs"]);
+			}
 			Self::Bun => {
 				command.args(["run", "--no-install"]);
 			}
@@ -84,6 +98,7 @@ pub fn env_override() -> Option<JsRuntime> {
 	match std::env::var("OPENDECK_JS_RUNTIME").as_deref().map(str::trim) {
 		Ok(value) if value.eq_ignore_ascii_case("bun") => Some(JsRuntime::Bun),
 		Ok(value) if value.eq_ignore_ascii_case("node") => Some(JsRuntime::Node),
+		Ok(value) if value.eq_ignore_ascii_case("deno") => Some(JsRuntime::Deno),
 		_ => None,
 	}
 }
@@ -127,13 +142,21 @@ async fn find_bun() -> anyhow::Result<OsString> {
 	Ok(fallback.into_os_string())
 }
 
-fn parse_version(output: &[u8]) -> anyhow::Result<Version> {
+fn parse_version(runtime: JsRuntime, output: &[u8]) -> anyhow::Result<Version> {
 	let value = std::str::from_utf8(output)?.trim();
+	let value = if runtime == JsRuntime::Deno {
+		value
+			.strip_prefix("deno ")
+			.and_then(|value| value.split_ascii_whitespace().next())
+			.context("expected Deno version banner")?
+	} else {
+		value
+	};
 	Ok(Version::parse(value.strip_prefix('v').unwrap_or(value))?)
 }
 
 fn check_version(runtime: JsRuntime, output: &[u8]) -> anyhow::Result<()> {
-	let version = parse_version(output).context("invalid runtime version output")?;
+	let version = parse_version(runtime, output).context("invalid runtime version output")?;
 	if version < runtime.minimum() {
 		bail!("found version {version}");
 	}
@@ -209,5 +232,8 @@ mod tests {
 		assert!(check_version(JsRuntime::Bun, b"1.1.0-canary.1").is_err());
 		assert!(check_version(JsRuntime::Bun, b"1.10.0\n").is_ok());
 		assert!(check_version(JsRuntime::Bun, b"\xff").is_err());
+		assert!(check_version(JsRuntime::Deno, b"deno 2.9.9 (stable, release, x86_64-pc-windows-msvc)\r\nv8 15.8\r\n").is_ok());
+		assert!(check_version(JsRuntime::Deno, b"deno 1.40.1 (release)\n").is_err());
+		assert!(check_version(JsRuntime::Deno, b"bun 2.9.9\n").is_err());
 	}
 }

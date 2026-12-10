@@ -32,6 +32,8 @@ Install [Bun](https://bun.sh/docs/installation) 1.1.0 or later to run `.js`, `.m
 
 For plugin compatibility, select **Node.js** under **Settings → Advanced → JavaScript plugin runtime** and restart OpenDeck. Install Node.js 20.0.0 or later for this option. `OPENDECK_JS_RUNTIME=node` or `OPENDECK_JS_RUNTIME=bun` takes precedence over the saved setting.
 
+This experiment branch also accepts `OPENDECK_JS_RUNTIME=deno` with Deno 2.9.0 or later on PATH. It runs existing plugins with the same permissions as the Bun and Node.js launchers and uses their packaged dependencies.
+
 ### Linux
 
 > [!TIP]

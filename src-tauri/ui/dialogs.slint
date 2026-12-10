@@ -226,9 +226,9 @@ export component SettingsPage inherits Modal {
                     : @tr("Restart OpenDeck to apply changes.");
                 ComboBox {
                     width: 140px;
-                    model: ["Bun", "Node.js"];
+                    model: Backend.js-runtime-override == "" ? ["Bun", "Node.js"] : [Backend.js-runtime-override];
                     enabled: Backend.js-runtime-override == "";
-                    current-index: (self.enabled ? s.use-node : Backend.js-runtime-override == "Node.js") ? 1 : 0;
+                    current-index: self.enabled && s.use-node ? 1 : 0;
                     selected => {
                         s.use-node = self.current-index == 1;
                         save();
