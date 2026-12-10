@@ -1,16 +1,8 @@
 use super::Error;
 
 use crate::shared::DEVICES;
-use crate::store::profiles::{PROFILE_STORES, acquire_locks_mut, get_device_profiles, save_profile_now};
+use crate::store::profiles::{PROFILE_STORES, acquire_locks_mut, save_profile_now};
 
-use tauri::{AppHandle, Emitter, Manager, command};
-
-#[command]
-pub fn get_profiles(device: &str) -> Result<Vec<String>, Error> {
-	Ok(get_device_profiles(device)?)
-}
-
-#[command]
 pub async fn get_selected_profile(device: String) -> Result<crate::shared::Profile, Error> {
 	let mut locks = acquire_locks_mut().await;
 	if !DEVICES.contains_key(&device) {
@@ -24,7 +16,6 @@ pub async fn get_selected_profile(device: String) -> Result<crate::shared::Profi
 }
 
 #[allow(clippy::flat_map_identity)]
-#[command]
 pub async fn set_selected_profile(device: String, id: String) -> Result<(), Error> {
 	let mut locks = acquire_locks_mut().await;
 	if !DEVICES.contains_key(&device) {
@@ -79,17 +70,17 @@ pub async fn set_selected_profile(device: String, id: String) -> Result<(), Erro
 	store.save()?;
 
 	locks.device_stores.set_selected_profile(&device, id)?;
+	drop(locks);
+	crate::display::refresh_device(&device).await;
 
 	Ok(())
 }
 
-#[command]
 pub async fn delete_profile(device: String, profile: String) {
 	let mut profile_stores = PROFILE_STORES.write().await;
 	profile_stores.delete_profile(&device, &profile);
 }
 
-#[command]
 pub async fn rename_profile(device: String, old_id: String, new_id: String, retain: bool) -> Result<(), Error> {
 	let mut locks = acquire_locks_mut().await;
 	if !DEVICES.contains_key(&device) {
@@ -101,8 +92,15 @@ pub async fn rename_profile(device: String, old_id: String, new_id: String, reta
 	Ok(())
 }
 
-pub async fn rerender_images(app: &AppHandle) -> Result<(), anyhow::Error> {
-	let window = app.get_webview_window("main").unwrap();
-	window.emit("rerender_images", ())?;
+/// Re-renders every slot of a device's selected profile (e.g. on request of the device's plugin).
+pub async fn rerender_images(device: &str) -> Result<(), anyhow::Error> {
+	crate::display::refresh_device(device).await;
+	Ok(())
+}
+
+/// Switches a device's profile on behalf of the backend (plugin request, application watcher) and tells the UI.
+pub async fn switch_profile(device: String, profile: String) -> Result<(), Error> {
+	set_selected_profile(device.clone(), profile.clone()).await?;
+	crate::ui::emit(crate::ui::UiEvent::ProfileSwitched { device });
 	Ok(())
 }

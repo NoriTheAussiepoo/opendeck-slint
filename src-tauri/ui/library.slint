@@ -1,0 +1,159 @@
+// Right column: every action from every plugin, grouped by category, searchable, draggable onto slots.
+
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, SectionLabel } from "widgets.slint";
+import { Backend, ActionItem, CategoryItem } from "backend.slint";
+
+component ActionRow inherits Rectangle {
+    in property <ActionItem> action;
+
+    height: 36px;
+    border-radius: Theme.radius-s;
+    background: drag.dragging ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: list-item;
+    accessible-label: action.name;
+    accessible-description: action.tooltip;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            background: Theme.key-face;
+            Image {
+                width: 22px;
+                height: 22px;
+                source: action.icon;
+                image-fit: contain;
+                image-rendering: smooth;
+            }
+        }
+        Text {
+            text: action.name;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: Theme.font-m;
+            color: Theme.text;
+        }
+    }
+
+    drag := DragArea {
+        allow-copy: true;
+        data: Backend.action-drag-data(action.uuid);
+        drag-image: action.icon;
+        touch := TouchArea {
+            mouse-cursor: drag.dragging ? MouseCursor.grabbing : MouseCursor.grab;
+        }
+    }
+}
+
+component CategoryBlock inherits VerticalLayout {
+    in property <CategoryItem> category;
+    in-out property <bool> expanded: true;
+
+    spacing: 2px;
+
+    header := Rectangle {
+        height: 30px;
+        border-radius: Theme.radius-s;
+        background: ht.has-hover ? Theme.hover : transparent;
+        accessible-role: button;
+        accessible-label: category.name;
+        accessible-expandable: true;
+        accessible-expanded: expanded;
+        accessible-action-expand => { expanded = !expanded; }
+
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 6px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                source: expanded ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                width: 12px;
+                height: 12px;
+                tint: Theme.text-faint;
+            }
+            if category.icon.width > 0: Image {
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                source: category.icon;
+                image-rendering: smooth;
+            }
+            Text {
+                text: category.name;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.font-s;
+                font-weight: 700;
+                color: Theme.text-muted;
+            }
+        }
+        ht := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { expanded = !expanded; }
+        }
+    }
+
+    if expanded: VerticalLayout {
+        spacing: 1px;
+        for a in category.actions: ActionRow {
+            action: a;
+        }
+    }
+}
+
+export component Library inherits Rectangle {
+    width: 270px;
+    background: Theme.panel;
+
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.border;
+    }
+
+    VerticalLayout {
+        padding: Theme.space-m;
+        spacing: Theme.space-s;
+
+        SectionLabel { text: @tr("ACTIONS"); }
+
+        LineEdit {
+            placeholder-text: @tr("Search actions");
+            text <=> Backend.search;
+            edited(t) => { Backend.search-changed(t); }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 4px;
+                for c in Backend.categories: CategoryBlock {
+                    category: c;
+                }
+                if Backend.categories.length == 0: Text {
+                    text: Backend.search == "" ? @tr("No actions yet. Install plugins from the Plugins page.") : @tr("No actions match your search.");
+                    wrap: word-wrap;
+                    font-size: Theme.font-s;
+                    color: Theme.text-faint;
+                }
+            }
+        }
+
+        Text {
+            text: @tr("Drag an action onto a key or dial.");
+            wrap: word-wrap;
+            font-size: 11px;
+            color: Theme.text-faint;
+        }
+    }
+}

@@ -12,11 +12,12 @@ Respond like smart caveman. Cut all filler, keep technical substance.
 
 ## Architecture Overview
 
-OpenDeck is a Tauri desktop application for controlling Elgato Stream Deck devices. It's built with:
+OpenDeck is a Rust desktop application for controlling Elgato Stream Deck devices. It's built with:
 
-- **Backend**: Rust (Tauri v2) - device communication, plugin management, WebSocket/HTTP servers
-- **Frontend**: SvelteKit + TypeScript + Tailwind CSS v4 - UI rendered in webview
-- **Build Tool**: Deno (not Node.js) - manages tasks and dependencies
+- **Backend**: Rust - device communication, plugin management, WebSocket/HTTP servers
+- **UI**: Slint (`src-tauri/ui/*.slint`, fluent-dark style, software renderer with FemtoVG fallback). Tray-resident: closing the window destroys it; the process lives on in the tray.
+- **Webview helper**: `opendeck-webview` (wry + tao) hosts HTML plugins and property inspectors in separate processes
+- **Build Tool**: Cargo only (workspace in `src-tauri`)
 
 ### Core Architecture Pattern
 
@@ -24,7 +25,7 @@ OpenDeck acts as a **host application** that communicates with **plugins** (sepa
 
 1. Plugins connect via WebSocket (port dynamically allocated, starting from 57116)
 2. Static assets served via `tiny_http` webserver (port = WebSocket port + 2)
-3. Plugin property inspectors (HTML/JS) run in iframes and use separate WebSocket connections
+3. Plugin property inspectors (HTML/JS) run in `opendeck-webview` windows and use separate WebSocket connections
 4. Device button presses/releases trigger events sent to plugins via WebSocket
 
 Key data flow: `Device (elgato-streamdeck crate) → Rust event handlers → WebSocket → Plugin process`
@@ -33,17 +34,21 @@ Key data flow: `Device (elgato-streamdeck crate) → Rust event handlers → Web
 
 ```
 src-tauri/src/              # Rust backend
-├── main.rs                 # Entry point, Tauri setup, tray icon
+├── main.rs                 # Entry point, runtime, startup
+├── gui.rs                  # Slint glue: window, tray, callbacks (UI thread)
+├── ui.rs                   # UiEvent bus from backend to GUI
+├── render.rs / display.rs  # Key image rendering (resvg/tiny-skia) and push to devices
+├── webview_host.rs         # Spawns opendeck-webview for HTML plugins / property inspectors
 ├── elgato.rs               # Direct hardware communication (elgato-streamdeck crate)
 ├── plugins/                # Plugin lifecycle, WebSocket/HTTP servers
 ├── events/                 # Event routing (inbound/outbound/frontend)
 ├── store/                  # JSON file-based persistence (profiles, settings)
 └── application_watcher.rs  # Auto-switch profiles based on active window
 
-src/                        # SvelteKit frontend
-├── lib/                    # TypeScript types mirroring Rust structs
-├── components/             # Svelte UI components
-└── routes/                 # SvelteKit routing (currently single-page app)
+src-tauri/ui/               # Slint UI (app.slint entry, compiled by build.rs)
+src-tauri/webview/          # opendeck-webview helper crate (wry), shim.js injected into pages
+static/                     # Embedded images, encoder layouts, bundled fonts
+scripts/                    # Packaging scripts (dist/ output)
 
 plugins/com.amansprojects.starterpack.sdPlugin/  # Plugin with basic actions
 ├── assets/manifest.json                         # Plugin metadata
@@ -55,10 +60,7 @@ plugins/com.amansprojects.starterpack.sdPlugin/  # Plugin with basic actions
 
 ### Type Synchronization
 
-TypeScript types in `src/lib/` **must** mirror Rust structs in `src-tauri/src/shared.rs`:
-
-- `Context`, `ActionInstance`, `ActionState`, `DeviceInfo`, `Profile`
-- Changes to Rust structs require updating corresponding TypeScript types
+Slint structs in `src-tauri/ui/*.slint` are filled from Rust structs in `src-tauri/src/shared.rs` by `gui.rs`. Changes to shared structs usually need a matching change in `gui.rs` conversions.
 
 ### Context System
 
@@ -82,9 +84,9 @@ An `ActionContext` extends this with an action instance index for nested actions
   - `CATEGORIES` (RwLock): Plugin actions organized by category for UI
   - `Store<T>`: Generic JSON persistence with file locking, backup, and atomic writes
   - Profile locks: Use `acquire_locks()` (read) or `acquire_locks_mut()` (write) before accessing profiles
-- **Frontend**:
-  - Svelte stores (`propertyInspector.ts`): `inspectedInstance`, `copiedContext`, `openContextMenu` for UI state
-  - Tauri `invoke()` for backend calls - returns Promises with typed results
+- **UI**:
+  - `gui.rs` thread-local `STATE` holds selection (device, profile, slot), copied context, catalogue state
+  - Backend → UI via `ui::emit(UiEvent)`; UI → backend via Slint callbacks wired in `gui::wire()`, async work on the tokio runtime (`crate::runtime()`)
 - **Persistence**: JSON files in config dir (see `store/mod.rs`), with `.temp` and `.bak` for crash recovery
 
 ### Plugin Communication
@@ -107,11 +109,11 @@ An `ActionContext` extends this with an action instance index for nested actions
 
 ## Common Patterns
 
-### Adding a New Tauri Command
+### Adding a New UI Action
 
-1. Define handler in `src-tauri/src/events/frontend.rs`
-2. Add to `invoke_handler![]` macro in `main.rs`
-3. Call from frontend: `await invoke<ReturnType>("command_name", { arg })`
+1. Declare the callback in the `Backend` global in `src-tauri/ui/*.slint`
+2. Implement the handler in `src-tauri/src/events/frontend/` if it touches backend state
+3. Connect it in `gui::wire()` (use `run_task` for async work; errors surface as notices)
 
 ### Profile Management
 
@@ -129,7 +131,7 @@ let slot = crate::store::profiles::get_slot_mut(&context, &mut locks).await?;
 crate::store::profiles::save_profile(&device.id, &mut locks).await?;
 ```
 
-Auto-switching: `application_watcher.rs` polls active window every 250ms, triggers profile changes via `SwitchProfileEvent` emitted to frontend.
+Auto-switching: `application_watcher.rs` polls active window every 250ms, switches profile and emits `UiEvent::ProfileSwitched`.
 
 ### Event Flow Examples
 
@@ -142,7 +144,8 @@ Auto-switching: `application_watcher.rs` polls active window every 250ms, trigge
 ### External Dependencies
 
 - `elgato-streamdeck`: Async hardware communication via HID, image format conversion for different device types
-- `tauri-plugin-*`: Dialog (file picker), logging (to file), autostart, single-instance, deep-link (opendeck:// URLs)
+- `slint`: UI toolkit (winit backend, software renderer, system tray)
+- `wry`/`tao`: webview helper; `rfd`: file dialogs; `interprocess`: single instance + argv forwarding (deep links)
 - `tokio-tungstenite`: WebSocket server for plugin communication
 - `tiny_http`: Static file server for plugin assets (icons, property inspectors)
 - `image`: Image loading/manipulation, format conversion for device displays
@@ -172,7 +175,7 @@ Flatpak uses different paths with `~/.var/app/me.amankhanna.opendeck/` prefix.
 
 ## Testing & Debugging
 
-- Run from terminal to see live logs: `deno task tauri dev`
+- Run from terminal to see live logs: `cd src-tauri && cargo run`
 - Plugin logs: Check `<log_dir>/plugins/<uuid>.log` (stdout/stderr captured from plugin processes)
 - Debug logging: Uses Rust `log` crate (`log::debug!`)
-- Frontend: Tauri devtools accessible via right-click → "Inspect Element"
+- Property inspectors / HTML plugins: enable plugin debug mode to open devtools in `opendeck-webview`

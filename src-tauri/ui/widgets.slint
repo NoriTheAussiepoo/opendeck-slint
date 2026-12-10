@@ -1,0 +1,221 @@
+// Small building blocks used across the UI.
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme, Util } from "theme.slint";
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.text;
+    width: 16px;
+    height: 16px;
+    colorize: tint;
+    image-rendering: smooth;
+}
+
+// A square button showing only an icon.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    in property <bool> danger;
+    in property <length> size: 30px;
+    in property <length> icon-size: 16px;
+    callback clicked;
+
+    width: size;
+    height: size;
+    border-radius: Theme.radius-s;
+    background: !enabled ? transparent : touch.pressed ? Theme.pressed : (touch.has-hover || active) ? Theme.hover : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    Icon {
+        source: icon;
+        width: icon-size;
+        height: icon-size;
+        tint: !enabled ? Theme.text-faint : danger && touch.has-hover ? Theme.danger : active ? Theme.accent : Theme.text-muted;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A text button. `kind`: "primary", "secondary", "ghost" or "danger".
+export component Button2 inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <string> kind: "secondary";
+    in property <bool> enabled: true;
+    in property <bool> compact;
+    callback clicked;
+
+    property <color> fill: kind == "primary" ? Theme.accent : kind == "danger" ? Theme.danger-soft : kind == "ghost" ? transparent : Theme.raised;
+    property <color> fill-hover: kind == "primary" ? Theme.accent-hover : kind == "danger" ? #ff6b6b40 : Theme.hover;
+
+    height: compact ? 26px : 32px;
+    min-width: layout.min-width;
+    border-radius: Theme.radius-s;
+    background: !enabled ? Theme.raised.transparentize(50%) : touch.pressed ? fill-hover.darker(15%) : touch.has-hover ? fill-hover : fill;
+    border-width: kind == "secondary" ? 1px : 0px;
+    border-color: Theme.border;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    layout := HorizontalLayout {
+        padding-left: compact ? 8px : 12px;
+        padding-right: compact ? 8px : 12px;
+        spacing: 6px;
+        alignment: center;
+        if icon.width > 0: Icon {
+            y: (parent.height - self.height) / 2;
+            source: icon;
+            width: 14px;
+            height: 14px;
+            tint: kind == "primary" ? white : kind == "danger" ? Theme.danger : Theme.text;
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: compact ? Theme.font-s : Theme.font-m;
+            font-weight: 600;
+            color: !enabled ? Theme.text-faint : kind == "primary" ? white : kind == "danger" ? Theme.danger : Theme.text;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SectionLabel inherits Text {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    color: Theme.text-faint;
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// A label above (or beside) a control.
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    spacing: 4px;
+    Text {
+        text: label;
+        font-size: Theme.font-s;
+        color: Theme.text-muted;
+    }
+    @children
+}
+
+// A row of mutually exclusive options.
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <[string]> labels;
+    in-out property <string> value;
+    callback changed(string);
+
+    height: 30px;
+    border-radius: Theme.radius-s;
+    background: Theme.base;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for option[i] in options: Rectangle {
+            border-radius: Theme.radius-s - 2px;
+            background: option == root.value ? Theme.hover : t.has-hover ? Theme.raised : transparent;
+            animate background { duration: Theme.quick; }
+            Text {
+                text: labels[i];
+                font-size: Theme.font-s;
+                font-weight: option == root.value ? 600 : 400;
+                color: option == root.value ? Theme.text : Theme.text-muted;
+            }
+            t := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.value = option;
+                    root.changed(option);
+                }
+            }
+        }
+    }
+}
+
+// Colour as hex text, with a swatch and a row of presets.
+export component ColorField inherits VerticalLayout {
+    in-out property <string> value;
+    callback changed(string);
+    property <[color]> presets: [#ffffff, #000000, #ff5c5c, #ffa94d, #ffd43b, #69db7c, #4dabf7, #9775fa, #f783ac];
+    property <[string]> preset-names: ["#FFFFFF", "#000000", "#FF5C5C", "#FFA94D", "#FFD43B", "#69DB7C", "#4DABF7", "#9775FA", "#F783AC"];
+
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 6px;
+        Rectangle {
+            width: 30px;
+            height: 30px;
+            border-radius: Theme.radius-s;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            background: Util.parse-color(root.value);
+        }
+        edit := LineEdit {
+            text: root.value;
+            font-size: Theme.font-s;
+            accepted(t) => {
+                root.value = t;
+                root.changed(t);
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        for c[i] in presets: Rectangle {
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: c;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.value = preset-names[i];
+                    root.changed(preset-names[i]);
+                }
+            }
+        }
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.text-muted;
+    height: 18px;
+    width: label.preferred-width + 12px;
+    border-radius: 9px;
+    background: tone.transparentize(85%);
+    label := Text {
+        text: root.text;
+        font-size: 10px;
+        font-weight: 700;
+        color: root.tone;
+    }
+}

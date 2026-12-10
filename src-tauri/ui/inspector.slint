@@ -1,0 +1,443 @@
+// Bottom panel: what is on the selected slot, and how it looks.
+
+import { LineEdit, ScrollView, ComboBox, SpinBox, Switch, Slider, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, IconButton, Button2, SectionLabel, Field, Segmented, ColorField, Divider, Badge } from "widgets.slint";
+import { Backend, ChildItem } from "backend.slint";
+
+component ChildRow inherits Rectangle {
+    in property <ChildItem> child;
+    in property <int> index;
+    in property <bool> show-delay;
+
+    height: 40px;
+    border-radius: Theme.radius-s;
+    background: touch.has-hover ? Theme.hover : Theme.raised;
+
+    touch := TouchArea {
+        clicked => { Backend.select-child(child.context); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 4px;
+        spacing: 10px;
+        Text {
+            text: index + 1;
+            vertical-alignment: center;
+            font-size: Theme.font-s;
+            color: Theme.text-faint;
+        }
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 26px;
+            height: 26px;
+            source: child.icon;
+            image-rendering: smooth;
+        }
+        Text {
+            text: child.name;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+            font-size: Theme.font-m;
+            color: Theme.text;
+        }
+        if show-delay: HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: @tr("Delay (ms)");
+                vertical-alignment: center;
+                font-size: 11px;
+                color: Theme.text-faint;
+            }
+            VerticalLayout {
+                alignment: center;
+                SpinBox {
+                    width: 110px;
+                    minimum: 0;
+                    maximum: 60000;
+                    step-size: 50;
+                    value: child.delay;
+                    edited(v) => { Backend.set-child-delay(index, v); }
+                }
+            }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/trash.svg");
+            label: @tr("Remove");
+            danger: true;
+            clicked => { Backend.remove-child(child.context); }
+        }
+    }
+}
+
+component TitleEditor inherits VerticalLayout {
+    spacing: Theme.space-m;
+
+    HorizontalLayout {
+        spacing: Theme.space-m;
+        Field {
+            label: @tr("Title");
+            horizontal-stretch: 2;
+            TextEdit {
+                height: 56px;
+                text: Backend.state.text;
+                font-size: Theme.font-m;
+                wrap: no-wrap;
+                edited(t) => { Backend.edit-state("text", t); }
+            }
+        }
+        Field {
+            label: @tr("Show title");
+            Switch {
+                checked: Backend.state.show;
+                toggled => { Backend.edit-state("show", self.checked ? "true" : "false"); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-m;
+        Field {
+            label: @tr("Font");
+            horizontal-stretch: 2;
+            ComboBox {
+                model: Backend.fonts;
+                current-value: Backend.state.family;
+                selected(v) => { Backend.edit-state("family", v); }
+            }
+        }
+        Field {
+            label: @tr("Style");
+            ComboBox {
+                model: ["Regular", "Bold", "Italic", "Bold Italic"];
+                current-value: Backend.state.style;
+                selected(v) => { Backend.edit-state("style", v); }
+            }
+        }
+        Field {
+            label: @tr("Size");
+            SpinBox {
+                minimum: 4;
+                maximum: 72;
+                value: Backend.state.size;
+                edited(v) => { Backend.edit-state("size", v); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-m;
+        Field {
+            label: @tr("Alignment");
+            Segmented {
+                options: ["top", "middle", "bottom"];
+                labels: [@tr("Top"), @tr("Middle"), @tr("Bottom")];
+                value: Backend.state.alignment;
+                changed(v) => { Backend.edit-state("alignment", v); }
+            }
+        }
+        Field {
+            label: @tr("Underline");
+            Switch {
+                checked: Backend.state.underline;
+                toggled => { Backend.edit-state("underline", self.checked ? "true" : "false"); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-m;
+        Field {
+            label: @tr("Text colour");
+            ColorField {
+                value: Backend.state.colour;
+                changed(v) => { Backend.edit-state("colour", v); }
+            }
+        }
+        Field {
+            label: @tr("Outline colour");
+            ColorField {
+                value: Backend.state.stroke-colour;
+                changed(v) => { Backend.edit-state("stroke_colour", v); }
+            }
+        }
+        Field {
+            label: @tr("Outline");
+            SpinBox {
+                minimum: 0;
+                maximum: 20;
+                value: Backend.state.stroke-size;
+                edited(v) => { Backend.edit-state("stroke_size", v); }
+            }
+        }
+    }
+}
+
+component ImageEditor inherits HorizontalLayout {
+    spacing: Theme.space-l;
+
+    Rectangle {
+        width: 96px;
+        height: 96px;
+        border-radius: Theme.radius-l;
+        background: Theme.key-face;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: Backend.state.image;
+            image-fit: contain;
+            image-rendering: smooth;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Backend.choose-image(); }
+        }
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-s;
+        alignment: start;
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            alignment: start;
+            Button2 {
+                text: @tr("Choose image…");
+                icon: @image-url("icons/image.svg");
+                clicked => { Backend.choose-image(); }
+            }
+            Button2 {
+                text: @tr("Reset");
+                kind: "ghost";
+                clicked => { Backend.reset-image(); }
+            }
+        }
+        Field {
+            label: @tr("Image scale") + ": " + Backend.state.image-scale + "%";
+            Slider {
+                width: 220px;
+                minimum: 10;
+                maximum: 200;
+                value: Backend.state.image-scale;
+                released(v) => { Backend.edit-state("image_scale", round(v)); }
+            }
+        }
+        Field {
+            label: @tr("Background");
+            ColorField {
+                width: 260px;
+                value: Backend.state.background;
+                changed(v) => { Backend.edit-state("background_colour", v); }
+            }
+        }
+    }
+}
+
+export component Inspector inherits Rectangle {
+    property <int> tab: 0;
+
+    background: Theme.panel;
+    border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    if !Backend.inspector.has-slot: Text {
+        text: @tr("Select a key or dial to configure it.");
+        font-size: Theme.font-m;
+        color: Theme.text-faint;
+    }
+
+    if Backend.inspector.has-slot && !Backend.inspector.has-instance: VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        Text {
+            text: Backend.inspector.slot-label;
+            horizontal-alignment: center;
+            font-size: Theme.font-l;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Text {
+            text: @tr("Empty. Drag an action here from the list on the right.");
+            horizontal-alignment: center;
+            font-size: Theme.font-m;
+            color: Theme.text-faint;
+        }
+        if Backend.has-copied: HorizontalLayout {
+            alignment: center;
+            Button2 {
+                text: @tr("Paste");
+                icon: @image-url("icons/paste.svg");
+                clicked => { Backend.paste-slot(Backend.selected-controller, Backend.selected-position); }
+            }
+        }
+    }
+
+    if Backend.inspector.has-instance: VerticalLayout {
+        padding: Theme.space-l;
+        spacing: Theme.space-m;
+
+        // Header
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: Theme.radius-m;
+                background: Theme.key-face;
+                Image {
+                    width: 34px;
+                    height: 34px;
+                    source: Backend.inspector.icon;
+                    image-rendering: smooth;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: Backend.inspector.action-name;
+                    overflow: elide;
+                    font-size: Theme.font-l;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: Backend.inspector.plugin-name + " · " + Backend.inspector.slot-label;
+                    overflow: elide;
+                    font-size: Theme.font-s;
+                    color: Theme.text-muted;
+                }
+            }
+            if Backend.inspector.has-property-inspector: Button2 {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Action settings");
+                kind: "primary";
+                icon: @image-url("icons/sliders.svg");
+                clicked => { Backend.open-property-inspector(); }
+            }
+            Button2 {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Test");
+                icon: @image-url("icons/play.svg");
+                clicked => { Backend.press-slot(Backend.selected-controller, Backend.selected-position); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/copy.svg");
+                label: @tr("Copy");
+                clicked => { Backend.copy-slot(Backend.selected-controller, Backend.selected-position); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/trash.svg");
+                label: @tr("Delete");
+                danger: true;
+                clicked => { Backend.clear-slot(Backend.selected-controller, Backend.selected-position); }
+            }
+        }
+
+        Divider { }
+
+        // Children of multi / toggle actions
+        if Backend.inspector.parent != "": VerticalLayout {
+            spacing: Theme.space-s;
+            vertical-stretch: 1;
+            HorizontalLayout {
+                SectionLabel {
+                    text: Backend.inspector.parent == "multi" ? @tr("ACTIONS RUN IN ORDER") : @tr("ACTIONS CYCLED THROUGH ON EACH PRESS");
+                    horizontal-stretch: 1;
+                }
+                Badge { text: Backend.inspector.children.length; }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    for c[i] in Backend.inspector.children: ChildRow {
+                        child: c;
+                        index: i;
+                        show-delay: Backend.inspector.parent == "multi" && i > 0;
+                    }
+                }
+            }
+            drop-zone := Rectangle {
+                height: 44px;
+                border-radius: Theme.radius-m;
+                border-width: 1px;
+                border-color: pd.has-drag ? Theme.success : Theme.border-strong;
+                background: pd.has-drag ? Theme.success.transparentize(88%) : transparent;
+                Text {
+                    text: @tr("Drop actions here to add them");
+                    font-size: Theme.font-s;
+                    color: Theme.text-faint;
+                }
+                pd := DropArea {
+                    can-drop(e) => { Backend.can-drop-on-parent(e.data) ? DragAction.copy : DragAction.none }
+                    dropped(e) => {
+                        Backend.drop-on-parent(e.data);
+                        DragAction.copy
+                    }
+                }
+            }
+        }
+
+        if Backend.inspector.parent == "": VerticalLayout {
+            spacing: Theme.space-m;
+            vertical-stretch: 1;
+
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                Segmented {
+                    width: 220px;
+                    options: ["0", "1"];
+                    labels: [@tr("Title"), @tr("Image")];
+                    value: tab;
+                    changed(v) => { tab = v.to-float(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if Backend.inspector.state-count > 1: HorizontalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: @tr("State");
+                        vertical-alignment: center;
+                        font-size: Theme.font-s;
+                        color: Theme.text-muted;
+                    }
+                    for s in Backend.inspector.state-count: Rectangle {
+                        width: 28px;
+                        border-radius: Theme.radius-s;
+                        background: s == Backend.edited-state ? Theme.accent-soft : st.has-hover ? Theme.hover : Theme.raised;
+                        border-width: s == Backend.inspector.current-state ? 1px : 0px;
+                        border-color: Theme.accent;
+                        Text {
+                            text: s + 1;
+                            font-size: Theme.font-s;
+                            color: s == Backend.edited-state ? Theme.accent : Theme.text-muted;
+                        }
+                        st := TouchArea {
+                            clicked => { Backend.set-state-index(s); }
+                            double-clicked => { Backend.set-current-state(s); }
+                        }
+                    }
+                }
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding-right: Theme.space-m;
+                    if tab == 0: TitleEditor { }
+                    if tab == 1: ImageEditor { }
+                }
+            }
+        }
+    }
+}

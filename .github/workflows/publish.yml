@@ -7,70 +7,58 @@ on:
   workflow_dispatch:
 
 jobs:
-  publish-tauri:
+  package:
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: "macos-latest"
-            args: "--target aarch64-apple-darwin"
-          - platform: "macos-latest"
-            args: "--target x86_64-apple-darwin"
           - platform: "ubuntu-22.04"
-            args: ""
           - platform: "ubuntu-22.04-arm"
-            args: ""
           - platform: "windows-latest"
-            args: ""
     runs-on: ${{ matrix.platform }}
-    env:
-      DENO_DIR: deno_cache
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: install Rust stable
+      - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
 
-      - name: setup Deno
-        uses: denoland/setup-deno@v1
-        with:
-          deno-version: v2.x
-
-      - name: cache Deno dependencies
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.DENO_DIR }}
-          key: ${{ hashFiles('deno.lock') }}
-
-      - name: install frontend dependencies
-        run: deno install
-
-      - name: install dependencies (ubuntu only)
-        if: matrix.platform == 'ubuntu-22.04' || matrix.platform == 'ubuntu-22.04-arm'
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libudev-dev xdg-utils libdbus-1-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libudev-dev libdbus-1-dev libxkbcommon-dev libfontconfig1-dev xdg-utils
 
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: scripts/package.sh
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/package.ps1
+
+      - name: Read version
+        id: version
+        shell: bash
+        run: echo "version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to draft release
+        uses: softprops/action-gh-release@v2
         with:
-          tauriScript: deno task tauri
-          tagName: tv__VERSION__
-          releaseName: "OpenDeck v__VERSION__"
-          releaseBody: "See the assets to download this version. See the README for installation instructions."
-          releaseDraft: true
-          prerelease: false
-          args: ${{ matrix.args }}
+          tag_name: v${{ steps.version.outputs.version }}
+          name: "OpenDeck v${{ steps.version.outputs.version }}"
+          body: "See the assets to download this version. See the README for installation instructions."
+          draft: true
+          files: |
+            dist/*.zip
+            dist/*.tar.gz

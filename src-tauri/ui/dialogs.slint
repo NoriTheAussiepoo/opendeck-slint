@@ -1,0 +1,589 @@
+// Modal pages shown over the main view.
+
+import { LineEdit, ScrollView, ComboBox, SpinBox, Switch, Slider } from "std-widgets.slint";
+import { Theme, Util } from "theme.slint";
+import { Icon, IconButton, Button2, SectionLabel, Field, Divider, Badge } from "widgets.slint";
+import { Backend, PluginItem, CatalogueItem, SettingsData } from "backend.slint";
+
+// A card over a dimmed backdrop. Clicking the backdrop or pressing Escape closes it.
+export component Modal inherits Rectangle {
+    in property <string> title;
+    in property <length> card-width: 640px;
+    in property <length> card-height: 520px;
+    in property <bool> closable: true;
+    callback close;
+
+    background: #000000a0;
+
+    TouchArea {
+        clicked => { if closable { root.close(); } }
+    }
+
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape && closable {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+
+        card := Rectangle {
+            width: min(card-width, root.width - 48px);
+            height: min(card-height, root.height - 48px);
+            background: Theme.panel;
+            border-radius: Theme.radius-l;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 32px;
+            drop-shadow-color: #00000090;
+
+            // Swallow clicks so they don't reach the backdrop.
+            TouchArea { }
+
+            VerticalLayout {
+                padding: Theme.space-xl;
+                spacing: Theme.space-l;
+                HorizontalLayout {
+                    Text {
+                        text: root.title;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        font-size: Theme.font-xl;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    if closable: IconButton {
+                        icon: @image-url("icons/close.svg");
+                        label: @tr("Close");
+                        clicked => { root.close(); }
+                    }
+                }
+                @children
+            }
+        }
+    }
+}
+
+component SettingRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> description;
+    spacing: Theme.space-l;
+    min-height: 40px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Text {
+            text: label;
+            font-size: Theme.font-m;
+            color: Theme.text;
+        }
+        if description != "": Text {
+            text: description;
+            wrap: word-wrap;
+            font-size: Theme.font-s;
+            color: Theme.text-faint;
+        }
+    }
+    @children
+}
+
+export component SettingsPage inherits Modal {
+    property <SettingsData> s: Backend.settings;
+    property <[string]> language-codes: ["en", "de", "es", "fr", "ja", "ko", "pt_BR", "sv", "uk", "zh_CN"];
+    property <[string]> language-names: ["English", "Deutsch", "Español", "Français", "日本語", "한국어", "Português (Brasil)", "Svenska", "Українська", "中文"];
+
+    title: @tr("Settings");
+    card-height: 640px;
+
+    function save() {
+        Backend.set-settings(s);
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: Theme.space-s;
+            padding-right: Theme.space-m;
+            alignment: start;
+
+            SectionLabel { text: @tr("DEVICES"); }
+            SettingRow {
+                label: @tr("Brightness") + ": " + s.brightness + "%";
+                Slider {
+                    width: 220px;
+                    minimum: 0;
+                    maximum: 100;
+                    value: s.brightness;
+                    released(v) => {
+                        s.brightness = round(v);
+                        save();
+                    }
+                }
+            }
+            SettingRow {
+                label: @tr("Rotation");
+                ComboBox {
+                    width: 140px;
+                    model: ["0°", "90°", "180°", "270°"];
+                    current-index: s.rotation / 90;
+                    selected => {
+                        s.rotation = self.current-index * 90;
+                        save();
+                    }
+                }
+            }
+            SettingRow {
+                label: @tr("Sleep after (minutes)");
+                description: @tr("0 never sleeps.");
+                SpinBox {
+                    width: 140px;
+                    minimum: 0;
+                    maximum: 1440;
+                    value: s.sleep-timeout-minutes;
+                    edited(v) => {
+                        s.sleep-timeout-minutes = v;
+                        save();
+                    }
+                }
+            }
+            SettingRow {
+                label: @tr("Sleep while the computer is locked");
+                Switch {
+                    checked: s.sleep-when-computer-locked;
+                    toggled => {
+                        s.sleep-when-computer-locked = self.checked;
+                        save();
+                    }
+                }
+            }
+            SettingRow {
+                label: @tr("Use Elgato devices directly");
+                description: @tr("Turn off if another program or plugin drives your Elgato devices.");
+                Switch {
+                    checked: !s.disableelgato;
+                    toggled => {
+                        s.disableelgato = !self.checked;
+                        save();
+                    }
+                }
+            }
+
+            Divider { }
+            SectionLabel { text: @tr("APPLICATION"); }
+            SettingRow {
+                label: @tr("Language");
+                ComboBox {
+                    width: 200px;
+                    model: language-names;
+                    current-value: language-names[max(0, index-of-language(s.language))];
+                    selected => {
+                        s.language = language-codes[self.current-index];
+                        save();
+                    }
+                }
+            }
+            SettingRow {
+                label: @tr("Keep running in the background");
+                description: @tr("Closing the window keeps OpenDeck in the tray.");
+                Switch {
+                    checked: s.background;
+                    toggled => {
+                        s.background = self.checked;
+                        save();
+                    }
+                }
+            }
+            SettingRow {
+                label: @tr("Start at login");
+                Switch {
+                    checked: s.autolaunch;
+                    toggled => {
+                        s.autolaunch = self.checked;
+                        save();
+                    }
+                }
+            }
+            SettingRow {
+                label: @tr("Check for updates");
+                Switch {
+                    checked: s.updatecheck;
+                    toggled => {
+                        s.updatecheck = self.checked;
+                        save();
+                    }
+                }
+            }
+            // Statistics are dormant (see telemetry.rs), so there is no setting for them.
+
+            Divider { }
+            SectionLabel { text: @tr("ADVANCED"); }
+            SettingRow {
+                label: @tr("Separate Wine prefix per plugin");
+                Switch {
+                    checked: s.separatewine;
+                    toggled => {
+                        s.separatewine = self.checked;
+                        save();
+                    }
+                }
+            }
+            SettingRow {
+                label: @tr("Developer mode");
+                description: @tr("Allows plugins to load files from anywhere and enables plugin reloading.");
+                Switch {
+                    checked: s.developer;
+                    toggled => {
+                        s.developer = self.checked;
+                        save();
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                alignment: start;
+                Button2 {
+                    text: @tr("Configuration folder");
+                    icon: @image-url("icons/folder.svg");
+                    clicked => { Backend.open-config-directory(); }
+                }
+                Button2 {
+                    text: @tr("Logs");
+                    icon: @image-url("icons/folder.svg");
+                    clicked => { Backend.open-log-directory(); }
+                }
+                Button2 {
+                    text: @tr("Back up…");
+                    clicked => { Backend.backup-config(); }
+                }
+                Button2 {
+                    text: @tr("Restore…");
+                    clicked => { Backend.restore-config(); }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button2 {
+                    text: @tr("Restart OpenDeck");
+                    icon: @image-url("icons/refresh.svg");
+                    kind: "danger";
+                    clicked => { Backend.restart(); }
+                }
+            }
+            Text {
+                text: Backend.build-info;
+                wrap: word-wrap;
+                font-size: 11px;
+                color: Theme.text-faint;
+            }
+        }
+    }
+
+    pure function index-of-language(code: string) -> int {
+        code == "de" ? 1 : code == "es" ? 2 : code == "fr" ? 3 : code == "ja" ? 4 : code == "ko" ? 5 : code == "pt_BR" ? 6 : code == "sv" ? 7 : code == "uk" ? 8 : code == "zh_CN" ? 9 : 0
+    }
+}
+
+component PluginRow inherits Rectangle {
+    in property <PluginItem> plugin;
+
+    height: 56px;
+    border-radius: Theme.radius-m;
+    background: Theme.raised;
+
+    HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-m;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 36px;
+            height: 36px;
+            source: plugin.icon;
+            image-rendering: smooth;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: plugin.name;
+                    overflow: elide;
+                    font-size: Theme.font-m;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                if plugin.builtin: Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("BUILT IN");
+                    tone: Theme.accent;
+                }
+                if !plugin.registered: Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("NOT RUNNING");
+                    tone: Theme.warning;
+                }
+            }
+            Text {
+                text: plugin.author + " · v" + plugin.version;
+                overflow: elide;
+                font-size: Theme.font-s;
+                color: Theme.text-muted;
+            }
+        }
+        if plugin.has-settings: IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/sliders.svg");
+            label: @tr("Plugin settings");
+            clicked => { Backend.plugin-settings(plugin.id); }
+        }
+        if Backend.settings.developer: IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/refresh.svg");
+            label: @tr("Reload");
+            clicked => { Backend.reload-plugin(plugin.id); }
+        }
+        if !plugin.builtin: IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/trash.svg");
+            label: @tr("Remove");
+            danger: true;
+            clicked => { Backend.remove-plugin(plugin.id); }
+        }
+    }
+}
+
+component CatalogueRow inherits Rectangle {
+    in property <CatalogueItem> item;
+
+    height: 64px;
+    border-radius: Theme.radius-m;
+    background: Theme.raised;
+
+    HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-m;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: item.name;
+                overflow: elide;
+                font-size: Theme.font-m;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                text: item.author + (item.description != "" ? " · " + item.description : "");
+                overflow: elide;
+                font-size: Theme.font-s;
+                color: Theme.text-muted;
+            }
+        }
+        if item.repository != "": IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/external.svg");
+            label: @tr("Open project page");
+            clicked => { Backend.open-url(item.repository); }
+        }
+        Button2 {
+            y: (parent.height - self.height) / 2;
+            text: item.installed ? @tr("Reinstall") : @tr("Install");
+            kind: item.installed ? "secondary" : "primary";
+            compact: true;
+            enabled: Backend.busy-message == "";
+            clicked => { Backend.install-from-catalogue(item.source, item.id); }
+        }
+    }
+}
+
+export component PluginsPage inherits Modal {
+    property <int> tab: 0;
+    property <string> filter;
+
+    title: @tr("Plugins");
+    card-width: 760px;
+    card-height: 640px;
+
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        for label[i] in [@tr("Installed"), @tr("OpenAction catalogue"), @tr("Elgato archive")]: Rectangle {
+            height: 30px;
+            width: tl.preferred-width + 24px;
+            border-radius: Theme.radius-s;
+            background: tab == i ? Theme.accent-soft : tt.has-hover ? Theme.hover : transparent;
+            tl := Text {
+                text: label;
+                font-size: Theme.font-m;
+                font-weight: tab == i ? 600 : 400;
+                color: tab == i ? Theme.accent : Theme.text-muted;
+            }
+            tt := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    tab = i;
+                    if i > 0 { Backend.load-catalogue(); }
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button2 {
+            text: @tr("Install from file…");
+            icon: @image-url("icons/download.svg");
+            enabled: Backend.busy-message == "";
+            clicked => { Backend.install-plugin-file(); }
+        }
+    }
+
+    if Backend.busy-message != "": Text {
+        text: Backend.busy-message;
+        font-size: Theme.font-s;
+        color: Theme.accent;
+    }
+
+    if tab == 0: ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            spacing: 6px;
+            for p in Backend.plugins: PluginRow { plugin: p; }
+        }
+    }
+
+    if tab > 0: VerticalLayout {
+        vertical-stretch: 1;
+        spacing: Theme.space-s;
+        LineEdit {
+            placeholder-text: @tr("Search plugins");
+            text <=> filter;
+        }
+        if Backend.catalogue-loading: Text {
+            text: @tr("Loading…");
+            color: Theme.text-faint;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 6px;
+                for c in Backend.catalogue: CatalogueRow {
+                    item: c;
+                    visible: c.source == (tab == 1 ? "openaction" : "archive") && (filter == "" || Util.contains(c.name, filter) || Util.contains(c.author, filter));
+                    height: self.visible ? 64px : 0px;
+                }
+            }
+        }
+        if tab == 2: Text {
+            text: @tr("Repackaged Elgato plugins. Many work through Wine or are cross-platform; some may not work at all.");
+            wrap: word-wrap;
+            font-size: 11px;
+            color: Theme.text-faint;
+        }
+    }
+}
+
+export component AppProfilesPage inherits Modal {
+    property <string> app;
+    property <string> profile;
+
+    title: @tr("Application profiles");
+    card-height: 560px;
+
+    Text {
+        text: @tr("Switch the selected device to a profile when an application comes to the foreground. \"Default\" applies to every other application.");
+        wrap: word-wrap;
+        font-size: Theme.font-s;
+        color: Theme.text-muted;
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        ComboBox {
+            horizontal-stretch: 1;
+            model: Backend.applications;
+            selected(v) => { app = v; }
+        }
+        ComboBox {
+            horizontal-stretch: 1;
+            model: Backend.profile-ids;
+            selected(v) => { profile = v; }
+        }
+        Button2 {
+            text: @tr("Add");
+            kind: "primary";
+            enabled: app != "" && profile != "";
+            clicked => { Backend.set-application-profile(app, profile); }
+        }
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px;
+            for row in Backend.application-profiles: Rectangle {
+                height: 40px;
+                border-radius: Theme.radius-s;
+                background: Theme.raised;
+                HorizontalLayout {
+                    padding-left: Theme.space-m;
+                    padding-right: 4px;
+                    spacing: Theme.space-m;
+                    Text {
+                        text: row.application == "opendeck_default" ? @tr("Default") : row.application;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "→ " + row.profile;
+                        vertical-alignment: center;
+                        color: Theme.text-muted;
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/trash.svg");
+                        label: @tr("Remove");
+                        danger: true;
+                        clicked => { Backend.remove-application-profile(row.application); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component NoticeCard inherits Modal {
+    title: Backend.notice-title;
+    card-width: 520px;
+    card-height: 360px;
+    closable: !Backend.notice-confirm;
+    close => { Backend.notice-answered(false); }
+
+    ScrollView {
+        vertical-stretch: 1;
+        Text {
+            text: Backend.notice-body;
+            wrap: word-wrap;
+            font-size: Theme.font-m;
+            color: Theme.text-muted;
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-s;
+        if Backend.notice-confirm: Button2 {
+            text: @tr("No");
+            clicked => { Backend.notice-answered(false); }
+        }
+        Button2 {
+            text: Backend.notice-confirm ? @tr("Yes") : @tr("OK");
+            kind: "primary";
+            clicked => { Backend.notice-answered(true); }
+        }
+    }
+}

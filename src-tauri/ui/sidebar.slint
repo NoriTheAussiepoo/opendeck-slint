@@ -1,0 +1,248 @@
+// Left column: devices, the profiles of the selected device, and the app-wide buttons.
+
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, IconButton, SectionLabel, Divider } from "widgets.slint";
+import { Backend, ProfileItem } from "backend.slint";
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> detail;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 34px;
+    border-radius: Theme.radius-s;
+    background: selected ? Theme.accent-soft : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: list-item;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => { clicked(); }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 8px;
+        if icon.width > 0: Icon {
+            y: (parent.height - self.height) / 2;
+            source: icon;
+            tint: selected ? Theme.accent : Theme.text-muted;
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+            font-size: Theme.font-m;
+            font-weight: selected ? 600 : 400;
+            color: selected ? Theme.text : Theme.text-muted;
+        }
+        if detail != "": Text {
+            text: detail;
+            vertical-alignment: center;
+            font-size: 11px;
+            color: Theme.text-faint;
+        }
+        @children
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ProfileRow inherits Rectangle {
+    in property <ProfileItem> profile;
+    property <bool> renaming;
+
+    height: 34px;
+
+    if !renaming: NavItem {
+        width: 100%;
+        height: 100%;
+        text: profile.name;
+        icon: @image-url("icons/layers.svg");
+        selected: profile.id == Backend.current-profile;
+        clicked => { Backend.select-profile(profile.id); }
+    }
+
+    if renaming: LineEdit {
+        width: 100%;
+        height: 30px;
+        text: profile.id;
+        font-size: Theme.font-s;
+        init => {
+            self.focus();
+            self.select-all();
+        }
+        accepted(t) => {
+            root.renaming = false;
+            if t != "" && t != profile.id {
+                Backend.rename-profile(profile.id, t);
+            }
+        }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.renaming = false;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: @tr("Rename");
+                activated => { root.renaming = true; }
+            }
+            MenuItem {
+                title: @tr("Duplicate");
+                activated => { Backend.duplicate-profile(profile.id); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Delete");
+                enabled: profile.id != Backend.current-profile;
+                activated => { Backend.delete-profile(profile.id); }
+            }
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    callback open-plugins;
+    callback open-settings;
+    callback open-app-profiles;
+    property <bool> adding-profile;
+
+    width: 230px;
+    background: Theme.panel;
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.border;
+    }
+
+    VerticalLayout {
+        padding: Theme.space-m;
+        spacing: Theme.space-s;
+
+        // Brand
+        HorizontalLayout {
+            padding-bottom: Theme.space-s;
+            spacing: 10px;
+            Image {
+                source: @image-url("app-icon.png");
+                width: 26px;
+                height: 26px;
+                image-rendering: smooth;
+            }
+            Text {
+                text: "OpenDeck";
+                vertical-alignment: center;
+                font-size: Theme.font-l;
+                font-weight: 700;
+                color: Theme.text;
+            }
+        }
+
+        SectionLabel { text: @tr("DEVICES"); }
+        VerticalLayout {
+            spacing: 2px;
+            for d[i] in Backend.devices: NavItem {
+                text: d.name;
+                icon: @image-url("icons/device.svg");
+                selected: i == Backend.current-device;
+                clicked => { Backend.select-device(i); }
+            }
+            if Backend.devices.length == 0: Text {
+                text: @tr("No devices connected");
+                font-size: Theme.font-s;
+                color: Theme.text-faint;
+                wrap: word-wrap;
+            }
+        }
+
+        Rectangle { height: Theme.space-s; }
+
+        HorizontalLayout {
+            SectionLabel {
+                text: @tr("PROFILES");
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            IconButton {
+                icon: @image-url("icons/apps.svg");
+                label: @tr("Application profiles");
+                size: 22px;
+                icon-size: 13px;
+                enabled: Backend.current-device >= 0;
+                clicked => { root.open-app-profiles(); }
+            }
+            IconButton {
+                icon: @image-url("icons/plus.svg");
+                label: @tr("New profile");
+                size: 22px;
+                icon-size: 13px;
+                enabled: Backend.current-device >= 0;
+                clicked => { root.adding-profile = true; }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 2px;
+                alignment: start;
+                if adding-profile: LineEdit {
+                    placeholder-text: @tr("Profile name (Folder/Name)");
+                    font-size: Theme.font-s;
+                    init => { self.focus(); }
+                    accepted(t) => {
+                        root.adding-profile = false;
+                        if t != "" { Backend.new-profile(t); }
+                    }
+                    key-pressed(e) => {
+                        if e.text == Key.Escape { root.adding-profile = false; return accept; }
+                        reject
+                    }
+                }
+                for p[i] in Backend.profiles: VerticalLayout {
+                    if p.folder != "" && (i == 0 || Backend.profiles[i - 1].folder != p.folder): Text {
+                        text: p.folder;
+                        height: 24px;
+                        vertical-alignment: center;
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: Theme.text-faint;
+                    }
+                    ProfileRow {
+                        profile: p;
+                    }
+                }
+            }
+        }
+
+        Divider { }
+
+        HorizontalLayout {
+            spacing: 4px;
+            IconButton {
+                icon: @image-url("icons/puzzle.svg");
+                label: @tr("Plugins");
+                clicked => { root.open-plugins(); }
+            }
+            IconButton {
+                icon: @image-url("icons/gear.svg");
+                label: @tr("Settings");
+                clicked => { root.open-settings(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}

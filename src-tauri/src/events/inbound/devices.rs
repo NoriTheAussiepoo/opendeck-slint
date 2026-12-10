@@ -39,11 +39,9 @@ pub async fn register_device(uuid: &str, mut event: PayloadEvent<crate::shared::
 			let _ = crate::events::outbound::will_appear::will_appear(instance).await;
 		}
 
-		use tauri_plugin_aptabase::EventTracker;
-		let _ = crate::APP_HANDLE
-			.get()
-			.unwrap()
-			.track_event("device_registered", Some(serde_json::json!({ "name": event.payload.name })));
+		drop(locks);
+		crate::display::refresh_device(&event.payload.id).await;
+		crate::telemetry::track_event("device_registered", Some(serde_json::json!({ "name": event.payload.name })));
 
 		Ok(())
 	} else {
@@ -87,6 +85,7 @@ pub async fn deregister_device(uuid: &str, event: PayloadEvent<String>) -> Resul
 
 		let _ = crate::events::outbound::devices::device_did_disconnect(&event.payload).await;
 		DEVICES.remove(&event.payload);
+		crate::display::forget_device(&event.payload);
 		crate::device_sleep::deregister_device(&event.payload);
 		crate::events::frontend::update_devices().await;
 
@@ -161,7 +160,6 @@ pub async fn touchscreen_press(event: PayloadEvent<TouchscreenPressPayload>) -> 
 	crate::events::outbound::encoder::touch_tap(&event.payload.device, event.payload.position, event.payload.x, event.payload.y, event.payload.hold).await
 }
 
-pub async fn rerender_images(_event: PayloadEvent<String>) -> Result<(), anyhow::Error> {
-	crate::events::frontend::profiles::rerender_images(crate::APP_HANDLE.get().unwrap()).await?;
-	Ok(())
+pub async fn rerender_images(event: PayloadEvent<String>) -> Result<(), anyhow::Error> {
+	crate::events::frontend::profiles::rerender_images(&event.payload).await
 }
