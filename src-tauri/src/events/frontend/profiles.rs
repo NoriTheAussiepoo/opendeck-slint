@@ -1,12 +1,9 @@
 use super::Error;
 
 use crate::shared::DEVICES;
-use crate::store::profiles::{PROFILE_STORES, acquire_locks_mut, get_device_profiles, save_profile_now};
+use crate::store::profiles::{PROFILE_STORES, acquire_locks_mut, save_profile_now};
 
 
-pub fn get_profiles(device: &str) -> Result<Vec<String>, Error> {
-	Ok(get_device_profiles(device)?)
-}
 
 pub async fn get_selected_profile(device: String) -> Result<crate::shared::Profile, Error> {
 	let mut locks = acquire_locks_mut().await;
@@ -106,6 +103,6 @@ pub async fn rerender_images(device: &str) -> Result<(), anyhow::Error> {
 /// Switches a device's profile on behalf of the backend (plugin request, application watcher) and tells the UI.
 pub async fn switch_profile(device: String, profile: String) -> Result<(), Error> {
 	set_selected_profile(device.clone(), profile.clone()).await?;
-	crate::ui::emit(crate::ui::UiEvent::ProfileSwitched { device, profile });
+	crate::ui::emit(crate::ui::UiEvent::ProfileSwitched { device });
 	Ok(())
 }

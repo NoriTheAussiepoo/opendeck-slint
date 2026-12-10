@@ -51,14 +51,16 @@ component ChildRow inherits Rectangle {
                 font-size: 11px;
                 color: Theme.text-faint;
             }
-            SpinBox {
-                y: (parent.height - self.height) / 2;
-                width: 110px;
-                minimum: 0;
-                maximum: 60000;
-                step-size: 50;
-                value: child.delay;
-                edited(v) => { Backend.set-child-delay(index, v); }
+            VerticalLayout {
+                alignment: center;
+                SpinBox {
+                    width: 110px;
+                    minimum: 0;
+                    maximum: 60000;
+                    step-size: 50;
+                    value: child.delay;
+                    edited(v) => { Backend.set-child-delay(index, v); }
+                }
             }
         }
         IconButton {

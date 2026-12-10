@@ -112,12 +112,14 @@ export component MainWindow inherits Window {
             }
 
             DeviceView {
-                vertical-stretch: 1;
+                vertical-stretch: 58;
                 min-height: 220px;
             }
 
             Inspector {
-                height: clamp(parent.height * 0.42, 220px, 400px);
+                vertical-stretch: 42;
+                min-height: 220px;
+                max-height: 400px;
             }
         }
 

@@ -1,6 +1,8 @@
 //! Start OpenDeck (hidden, in the tray) when the user logs in.
 
 #[cfg(windows)]
+// Only release builds register themselves to start at login.
+#[cfg_attr(debug_assertions, allow(dead_code))]
 pub fn set(enabled: bool) -> Result<(), anyhow::Error> {
 	use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 	let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")?;

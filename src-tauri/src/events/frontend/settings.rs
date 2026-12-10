@@ -1,6 +1,5 @@
 use super::Error;
 
-use crate::built_info;
 use crate::shared::{PRODUCT_NAME, config_dir};
 
 use std::fs::{File, read_dir};
@@ -49,21 +48,6 @@ pub fn open_log_directory() -> Result<(), Error> {
 	Ok(())
 }
 
-pub fn get_build_info() -> String {
-	format!(
-		r#"
-		<details>
-			<summary> {} v{} ({}) on {} </summary>
-			{}
-		</details>
-		"#,
-		PRODUCT_NAME,
-		built_info::PKG_VERSION,
-		built_info::GIT_COMMIT_HASH_SHORT.unwrap_or("commit hash unknown"),
-		built_info::TARGET,
-		built_info::DIRECT_DEPENDENCIES_STR
-	)
-}
 
 fn add_dir_to_zip<W: Write + std::io::Seek>(zip: &mut ZipWriter<W>, base_dir: &Path, current_dir: &Path, options: FileOptions<()>, skip_paths: &[PathBuf]) -> std::io::Result<()> {
 	for entry in read_dir(current_dir)? {

@@ -14,13 +14,13 @@ pub enum UiEvent {
 	/// The rendered image of a slot changed (see `display::rendered`).
 	SlotImage(Context),
 	/// A device's selected profile changed outside the UI (plugin request, application watcher).
-	ProfileSwitched { device: String, profile: String },
+	ProfileSwitched { device: String },
 	/// The settings were changed outside the UI (e.g. a plugin changed the brightness).
 	SettingsChanged,
 	/// The list of running applications changed.
 	Applications(Vec<String>),
 	/// A plugin was reloaded; its property inspector should reload too.
-	PluginReloaded(String),
+	PluginReloaded,
 	/// Plugins or their actions changed (installed, removed, registered).
 	PluginsChanged,
 	/// Show the main window (second instance launched, deep link, tray).

@@ -215,17 +215,7 @@ export component SettingsPage inherits Modal {
                     }
                 }
             }
-            SettingRow {
-                label: @tr("Send anonymous statistics");
-                description: @tr("Operating system, version and installed plugins. Takes effect after a restart.");
-                Switch {
-                    checked: s.statistics;
-                    toggled => {
-                        s.statistics = self.checked;
-                        save();
-                    }
-                }
-            }
+            // Statistics are dormant (see telemetry.rs), so there is no setting for them.
 
             Divider { }
             SectionLabel { text: @tr("ADVANCED"); }

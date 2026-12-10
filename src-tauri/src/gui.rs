@@ -255,14 +255,14 @@ fn handle_event(event: UiEvent) {
 		UiEvent::Devices => refresh_devices(),
 		UiEvent::UpdateState { context, contents } => apply_update_state(context, contents),
 		UiEvent::SlotImage(context) => update_slot_image(&context),
-		UiEvent::ProfileSwitched { device, .. } => {
+		UiEvent::ProfileSwitched { device } => {
 			if STATE.with(|s| s.borrow().device.as_deref() == Some(device.as_str())) {
 				refresh_profile();
 			}
 		}
 		UiEvent::SettingsChanged => refresh_settings(),
 		UiEvent::Applications(apps) => backend(|b| b.set_applications(model(apps.into_iter().map(SharedString::from).collect()))),
-		UiEvent::PluginReloaded(_) => {}
+		UiEvent::PluginReloaded => {}
 		UiEvent::PluginsChanged => {
 			refresh_categories();
 			refresh_plugins();

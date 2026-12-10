@@ -139,7 +139,7 @@ fn check_version() -> bool {
 				gui::notice(
 					format!("{PRODUCT_NAME} has successfully been installed"),
 					format!(
-						"Thanks for installing {PRODUCT_NAME}!\nIf you have any issues, please reach out on any of the support channels listed on GitHub.\n\nSome minimal statistics (such as operating system and plugins installed) will be collected from the next time the app starts.\nIf you do not wish to support development in this way, please disable statistics in the settings."
+						"Thanks for installing {PRODUCT_NAME}!\nIf you have any issues, please reach out on any of the support channels listed on GitHub."
 					),
 				);
 			} else {

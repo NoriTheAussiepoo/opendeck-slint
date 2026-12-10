@@ -37,8 +37,13 @@ static SYSTEM_PROPS: LazyLock<Value> = LazyLock::new(|| {
 	})
 });
 
+/// Telemetry is dormant in this fork: nothing is queued or sent, whatever the setting says. The code is kept
+/// so it can be pointed at a server of our own later.
+const ACTIVE: bool = false;
+
 /// Starts sending queued events periodically, if statistics are enabled.
 pub fn init(enabled: bool) {
+	let enabled = ACTIVE && enabled;
 	ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
 	if !enabled {
 		return;

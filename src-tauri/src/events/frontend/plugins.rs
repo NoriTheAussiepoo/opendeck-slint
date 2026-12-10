@@ -160,7 +160,7 @@ pub async fn reload_plugin(id: String) {
 		}
 	}
 
-	crate::ui::emit(crate::ui::UiEvent::PluginReloaded(id));
+	crate::ui::emit(crate::ui::UiEvent::PluginReloaded);
 }
 
 pub async fn show_settings_interface(plugin: String) -> Result<(), Error> {
