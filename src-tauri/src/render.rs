@@ -39,7 +39,11 @@ static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
 fn bundled_fonts_dir() -> Option<std::path::PathBuf> {
 	let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
 	// Installed layout first, then the source tree (for `cargo run`).
-	[exe_dir.join("fonts"), Path::new(env!("CARGO_MANIFEST_DIR")).join("../static/fonts")].into_iter().find(|p| p.is_dir())
+	let mut candidates = vec![exe_dir.join("fonts")];
+	#[cfg(target_os = "linux")]
+	candidates.push(std::path::PathBuf::from("/usr/lib/OpenDeck/fonts"));
+	candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../static/fonts"));
+	candidates.into_iter().find(|p| p.is_dir())
 }
 
 /// The font families available for titles, sorted and deduplicated.

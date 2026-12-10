@@ -14,7 +14,7 @@ Only Elgato hardware is officially supported, but plugins are available for supp
 
 If you would like to support development of OpenDeck, consider sponsoring me on [GitHub Sponsors](https://github.com/sponsors/nekename), [Ko-fi](https://ko-fi.com/nekename) or [Liberapay](https://liberapay.com/nekename)! Considering that the power of your Stream Deck comes from the software you use with it, just $5 (only 2.5% of the cost of a Stream Deck+) goes a long way.
 
-Special thanks go to the developers of [Tauri](https://github.com/tauri-apps/tauri), the [elgato-streamdeck](https://github.com/OpenActionAPI/rust-elgato-streamdeck) Rust library, and [Phosphor Icons](https://phosphoricons.com/).
+Special thanks go to the developers of [Slint](https://slint.dev/), [wry](https://github.com/tauri-apps/wry), the [elgato-streamdeck](https://github.com/OpenActionAPI/rust-elgato-streamdeck) Rust library, and [Phosphor Icons](https://phosphoricons.com/).
 
 ### Why use OpenDeck?
 
@@ -22,7 +22,7 @@ Special thanks go to the developers of [Tauri](https://github.com/tauri-apps/tau
 - **Cross-platform**: OpenDeck supports Linux alongside Windows and macOS. macOS users also benefit from switching from the first-party Elgato software as OpenDeck can run plugins only built for Windows on Linux and macOS thanks to Wine. Additionally, profile files are easily moveable between platforms with no changes to them necessary.
 - **Feature-packed**: From Multi Actions and Toggle Actions to switching profiles when you switch apps and brightness control, OpenDeck has all the features you'd expect from stream controller software.
 - **Open source**: OpenDeck source code is licensed under the GNU General Public License, allowing anyone to view it and improve it for feature, stability, privacy or security reasons. [Most plugins are open-source, too.](https://marketplace.rivul.us/)
-- **Written in Rust**: The Rust programming language, which OpenDeck is built with alongside TypeScript, is known for its performance, safety and resulting code quality.
+- **Written in Rust**: The Rust programming language, which OpenDeck is built with, is known for its performance, safety and resulting code quality.
 
 ## Installation
 
@@ -100,15 +100,20 @@ To change other options, open Settings. From here, you can also view information
 > [!TIP]
 > The development guide for agents present in [AGENTS.md](AGENTS.md) also serves as a useful introduction to the codebase for humans.
 
-You'll need to ensure that all of the [prerequisites for building a Tauri application](https://tauri.app/start/prerequisites) are satisfied to build OpenDeck, as well as making sure that [Deno](https://deno.com/) is installed. On Linux, you'll also need `libudev` and `libdbus` installed for your distribution. After running `deno install`, you can use `deno task tauri dev` and `deno task tauri build` to work with OpenDeck.
+OpenDeck is a Rust workspace in `src-tauri` with a [Slint](https://slint.dev/) UI (`src-tauri/ui`) and a small `opendeck-webview` helper (`src-tauri/webview`) that hosts HTML plugins and property inspectors. You need a stable Rust toolchain. On Linux, you also need the development packages for `libudev`, `libdbus`, `webkit2gtk-4.1`, `gtk3`, `libxkbcommon` and `fontconfig`. On Windows, the WebView2 runtime must be installed (it ships with Windows 11).
+
+```sh
+cd src-tauri
+cargo run              # debug build of opendeck and opendeck-webview
+cargo build --release  # release build
+```
+
+Set `OPENDECK_SKIP_BUILTIN_PLUGINS=1` to skip building the bundled starter pack plugin. To produce a distributable bundle, run `scripts/package.ps1` (Windows) or `scripts/package.sh` (Linux), which place the archive in `dist/`.
 
 Before each commit, please ensure that all of the following are completed:
 
 1. Rust code has been linted using `cargo clippy` and it discovers no violations
 2. Rust code has been formatted using `cargo fmt`
-3. TypeScript code has been checked using `deno check` and linted using `deno lint` and they discover no violations
-4. Svelte code has been linted using `deno task check` and it discovers no violations
-5. Frontend code has been formatted using `deno task format`
 
 When submitting contributions, please adhere to the [Conventional Commits specification](https://conventionalcommits.org/) for commit messages. You will also need to [sign your commits](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits). Feel free to reach out on the support channels above for guidance when contributing!
 
