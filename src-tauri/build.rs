@@ -54,6 +54,15 @@ fn main() {
 		}
 	}
 
+	// Embed the application icon and version info in opendeck.exe.
+	#[cfg(windows)]
+	{
+		println!("cargo:rerun-if-changed=icons/icon.ico");
+		let mut resource = winresource::WindowsResource::new();
+		resource.set_icon("icons/icon.ico").set("ProductName", "OpenDeck").set("FileDescription", "OpenDeck");
+		resource.compile().expect("failed to embed Windows resources");
+	}
+
 	built::write_built_file().expect("failed to acquire build-time information");
 
 	slint_build::compile_with_config("ui/app.slint", slint_build::CompilerConfiguration::new().with_style("fluent-dark".into())).expect("failed to compile ui/app.slint");

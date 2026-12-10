@@ -1,8 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=OpenDeck
-Comment={{comment}}
-Exec={{exec}}
-Icon={{icon}}
+Comment=Use stream controllers
+Exec=opendeck %u
+Icon=opendeck
 Terminal=false
-Categories={{categories}}
+Categories=Utility;
+MimeType=x-scheme-handler/opendeck;x-scheme-handler/openaction;x-scheme-handler/streamdeck;
+StartupWMClass=opendeck

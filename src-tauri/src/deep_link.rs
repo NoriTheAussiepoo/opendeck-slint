@@ -1,5 +1,5 @@
-//! Registers OpenDeck as the handler of `opendeck://`, `openaction://` and `streamdeck://` links. Installers
-//! register them on Windows; this covers development builds and Linux.
+//! Registers OpenDeck as the handler of `opendeck://`, `openaction://` and `streamdeck://` links for the
+//! current user, pointing at the running executable.
 
 #[allow(dead_code)]
 const SCHEMES: &[&str] = &["opendeck", "openaction", "streamdeck"];
