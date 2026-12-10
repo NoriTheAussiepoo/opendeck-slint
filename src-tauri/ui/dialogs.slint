@@ -1,6 +1,6 @@
 // Modal pages shown over the main view.
 
-import { LineEdit, ScrollView, ComboBox, SpinBox, Switch, Slider } from "std-widgets.slint";
+import { CheckBox, LineEdit, ScrollView, ComboBox, SpinBox, Switch, Slider } from "std-widgets.slint";
 import { Theme, Util } from "theme.slint";
 import { Icon, IconButton, Button2, SectionLabel, Field, Divider, Badge } from "widgets.slint";
 import { Backend, PluginItem, CatalogueItem, SettingsData } from "backend.slint";
@@ -219,6 +219,22 @@ export component SettingsPage inherits Modal {
 
             Divider { }
             SectionLabel { text: @tr("ADVANCED"); }
+            SettingRow {
+                label: @tr("JavaScript plugin runtime");
+                description: Backend.js-runtime-override != ""
+                    ? @tr("{0} selected by OPENDECK_JS_RUNTIME.", Backend.js-runtime-override)
+                    : @tr("Restart OpenDeck to apply changes.");
+                ComboBox {
+                    width: 140px;
+                    model: ["Bun", "Node.js"];
+                    enabled: Backend.js-runtime-override == "";
+                    current-index: (self.enabled ? s.use-node : Backend.js-runtime-override == "Node.js") ? 1 : 0;
+                    selected => {
+                        s.use-node = self.current-index == 1;
+                        save();
+                    }
+                }
+            }
             SettingRow {
                 label: @tr("Separate Wine prefix per plugin");
                 Switch {
@@ -558,6 +574,8 @@ export component AppProfilesPage inherits Modal {
 }
 
 export component NoticeCard inherits Modal {
+    property <bool> install-bun: false;
+
     title: Backend.notice-title;
     card-width: 520px;
     card-height: 360px;
@@ -566,24 +584,41 @@ export component NoticeCard inherits Modal {
 
     ScrollView {
         vertical-stretch: 1;
-        Text {
-            text: Backend.notice-body;
-            wrap: word-wrap;
-            font-size: Theme.font-m;
-            color: Theme.text-muted;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        VerticalLayout {
+            alignment: start;
+            Text {
+                text: Backend.notice-body;
+                wrap: word-wrap;
+                font-size: Theme.font-m;
+                color: Theme.text-muted;
+            }
         }
+    }
+    if Backend.notice-bun-installer: HorizontalLayout {
+        spacing: Theme.space-s;
+        alignment: start;
+        Button2 {
+            text: @tr("Open Bun installation guide");
+            clicked => { Backend.open-url("https://bun.sh/docs/installation"); }
+        }
+    }
+    if Backend.notice-bun-installer: CheckBox {
+        text: @tr("Install Bun system-wide");
+        checked <=> root.install-bun;
     }
     HorizontalLayout {
         alignment: end;
         spacing: Theme.space-s;
-        if Backend.notice-confirm: Button2 {
-            text: @tr("No");
+        if Backend.notice-confirm || (Backend.notice-bun-installer && root.install-bun): Button2 {
+            text: Backend.notice-confirm ? @tr("No") : @tr("Cancel");
             clicked => { Backend.notice-answered(false); }
         }
         Button2 {
-            text: Backend.notice-confirm ? @tr("Yes") : @tr("OK");
+            text: Backend.notice-confirm ? @tr("Yes") : Backend.notice-bun-installer && root.install-bun ? @tr("Install Bun") : @tr("OK");
             kind: "primary";
-            clicked => { Backend.notice-answered(true); }
+            clicked => { Backend.notice-answered(!Backend.notice-bun-installer || root.install-bun); }
         }
     }
 }

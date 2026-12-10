@@ -26,6 +26,12 @@ Special thanks go to the developers of [Slint](https://slint.dev/), [wry](https:
 
 ## Installation
 
+### JavaScript and TypeScript plugins
+
+Install [Bun](https://bun.sh/docs/installation) 1.1.0 or later to run `.js`, `.mjs`, `.cjs`, and `.ts` plugins in this Slint fork. OpenDeck checks the system PATH and `~/.bun/bin` (also on Windows) and offers the official per-user installer when Bun is unavailable. Flatpak uses Bun from the host.
+
+For plugin compatibility, select **Node.js** under **Settings → Advanced → JavaScript plugin runtime** and restart OpenDeck. Install Node.js 20.0.0 or later for this option. `OPENDECK_JS_RUNTIME=node` or `OPENDECK_JS_RUNTIME=bun` takes precedence over the saved setting.
+
 ### Linux
 
 > [!TIP]
@@ -35,7 +41,7 @@ Special thanks go to the developers of [Slint](https://slint.dev/), [wry](https:
 > curl -sSL https://raw.githubusercontent.com/nekename/OpenDeck/main/install_opendeck.sh | bash
 > ```
 >
-> The script installs OpenDeck from a released .deb or .rpm file, the AUR, or Flathub, appropriately, and also installs and reloads the appropriate udev subsystem rules. Additionally, you can choose to install Wine and/or Node.js from your distribution during the process.
+> The script installs upstream OpenDeck from a released .deb or .rpm file, the AUR, or Flathub and installs the udev subsystem rules. It can also install Wine and Node.js for those packages. To enable the optional Bun installer for the Slint fork, run this repository's `install_opendeck.sh` with `OPENDECK_INSTALL_BUN=1`.
 
 - Download the latest release from [GitHub Releases](https://github.com/nekename/OpenDeck/releases/latest).
   - You should avoid AppImage releases of OpenDeck as they tend to have problems (you should also just avoid AppImages in general).
@@ -48,7 +54,7 @@ Special thanks go to the developers of [Slint](https://slint.dev/), [wry](https:
 - If you intend to use some compiled plugins that are not compiled for Linux, you will need to have [Wine](https://www.winehq.org/) installed on your system. Some plugins may also depend on Wine Mono (which is sometimes, but not always included, in your distro's packaging of Wine).
 
 > [!NOTE]
-> If Flatpak is your only option, OpenDeck is [available from Flathub](https://flathub.org/apps/me.amankhanna.opendeck). Please note that you still need to install the udev subsystem rules as described above. To use Windows and Node.js plugins, you should have Wine or Node.js, respectively, installed natively (the Wine and Node.js Flatpaks are not supported).
+> If Flatpak is your only option, OpenDeck is [available from Flathub](https://flathub.org/apps/me.amankhanna.opendeck). Install the udev subsystem rules as described above. Install Wine and your JavaScript runtime on the host if your plugins require them.
 
 ### Windows
 

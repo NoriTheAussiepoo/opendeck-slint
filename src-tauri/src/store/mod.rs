@@ -1,6 +1,7 @@
 pub mod profiles;
 mod simplified_profile;
 
+use crate::plugins::js_runtime::JsRuntime;
 use crate::shared::is_flatpak;
 
 use std::fs;
@@ -141,6 +142,7 @@ pub struct Settings {
 	pub separatewine: bool,
 	pub developer: bool,
 	pub disableelgato: bool,
+	pub js_runtime: JsRuntime,
 }
 
 impl Default for Settings {
@@ -160,6 +162,7 @@ impl Default for Settings {
 			separatewine: false,
 			developer: false,
 			disableelgato: false,
+			js_runtime: JsRuntime::Bun,
 		}
 	}
 }

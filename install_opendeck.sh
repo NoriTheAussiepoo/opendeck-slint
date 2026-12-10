@@ -278,6 +278,20 @@ install_node_if_needed() {
     fi
 }
 
+install_bun_if_needed() {
+    if has_cmd bun || [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ]; then
+        msg_info "Bun already installed"
+    elif confirm "Install Bun for JavaScript and TypeScript plugins in the OpenDeck Slint fork?"; then
+        if ! has_cmd curl || ! has_cmd unzip; then
+            msg_warn "Bun installer needs curl and unzip. See https://bun.sh/docs/installation"
+        elif curl -fsSL https://bun.sh/install | bash; then
+            msg_ok "Installed Bun"
+        else
+            msg_warn "Bun installation failed. See https://bun.sh/docs/installation"
+        fi
+    fi
+}
+
 if [ -n "${OPENDECK_PKG_FAMILY:-}" ]; then
     PKG_FAMILY="$OPENDECK_PKG_FAMILY"
     case "$PKG_FAMILY" in
@@ -327,6 +341,9 @@ esac
 
 install_wine_if_needed
 install_node_if_needed
+if [ "${OPENDECK_INSTALL_BUN:-0}" = 1 ]; then
+    install_bun_if_needed
+fi
 
 msg_ok "Installation complete!"
 echo -e "${YELLOW}If you enjoy OpenDeck, please consider starring the project on GitHub: ${BLUE}https://github.com/${GITHUB_REPO}${RESET}"

@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod application_watcher;
+// Debug builds do not register themselves to start at login.
+#[cfg(not(debug_assertions))]
 mod autostart;
 mod catalogue;
 mod deep_link;

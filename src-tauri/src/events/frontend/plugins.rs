@@ -1,6 +1,6 @@
 use super::Error;
 
-use crate::plugins::{deactivate_plugin, initialise_plugin, spawner};
+use crate::plugins::{deactivate_plugin, initialise_installed_plugin, initialise_plugin, spawner};
 use crate::shared::{config_dir, log_dir};
 use crate::store::profiles::{acquire_locks, get_instance};
 
@@ -153,8 +153,7 @@ pub async fn remove_plugin(id: String) -> Result<(), Error> {
 
 pub async fn reload_plugin(id: String) {
 	let _ = deactivate_plugin(&id).await;
-	let tx = spawner();
-	let _ = initialise_plugin(config_dir().join("plugins").join(&id), tx).await;
+	initialise_installed_plugin(config_dir().join("plugins").join(&id)).await;
 
 	let locks = acquire_locks().await;
 	let all = locks.profile_stores.all_from_plugin(&id);

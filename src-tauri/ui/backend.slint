@@ -119,6 +119,7 @@ export struct SettingsData {
     separatewine: bool,
     developer: bool,
     disableelgato: bool,
+    use-node: bool,
 }
 
 export struct AppProfileRow {
@@ -159,6 +160,7 @@ export global Backend {
 
     // Settings.
     in property <SettingsData> settings;
+    in property <string> js-runtime-override;
     in property <string> build-info;
     in property <[string]> applications;
     in property <[AppProfileRow]> application-profiles;
@@ -169,6 +171,7 @@ export global Backend {
     in property <string> notice-body;
     // When set, the notice asks a yes/no question instead.
     in property <bool> notice-confirm;
+    in property <bool> notice-bun-installer;
 
     callback select-device(int);
     callback select-profile(string);
