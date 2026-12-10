@@ -1,4 +1,5 @@
 pub mod info_param;
+pub mod js_runtime;
 pub mod manifest;
 mod webserver;
 
@@ -20,7 +21,7 @@ use tokio::sync::{Mutex, RwLock};
 pub enum PluginChildType {
 	Wine,
 	Native,
-	Node,
+	Js,
 	Webview,
 }
 
@@ -35,7 +36,7 @@ enum PluginInstance {
 	Webview(Child),
 	Wine(Child),
 	Native(Child),
-	Node(Child),
+	Js(Child),
 }
 
 pub static DEVICE_NAMESPACES: LazyLock<RwLock<HashMap<String, String>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
@@ -74,6 +75,17 @@ pub type SpawnRequest = Box<dyn FnOnce() -> Result<(String, PluginChildType, Com
 
 /// Initialise a plugin from a given directory.
 pub async fn initialise_plugin(path: path::PathBuf, spawner_tx: mpsc::Sender<SpawnRequest>) -> anyhow::Result<()> {
+	// A failed install is rolled back by its caller, so only retry plugins already on disk.
+	initialise_plugin_inner(path, spawner_tx, false).await
+}
+
+pub async fn initialise_installed_plugin(path: path::PathBuf) {
+	if let Err(error) = initialise_plugin_inner(path.clone(), spawner(), true).await {
+		warn!("Failed to initialise plugin at {}: {error:#}", path.display());
+	}
+}
+
+async fn initialise_plugin_inner(path: path::PathBuf, spawner_tx: mpsc::Sender<SpawnRequest>, retry_after_bun_install: bool) -> anyhow::Result<()> {
 	let plugin_uuid = path.file_name().unwrap().to_str().unwrap().to_owned();
 	let plugin_uuid_2 = plugin_uuid.clone();
 
@@ -249,37 +261,29 @@ pub async fn initialise_plugin(path: path::PathBuf, spawner_tx: mpsc::Sender<Spa
 				Ok((plugin_uuid, PluginChildType::Webview, command))
 			}))
 			.map_err(|e| anyhow!(e.to_string()))?;
-	} else if code_path.to_lowercase().ends_with(".js") || code_path.to_lowercase().ends_with(".mjs") || code_path.to_lowercase().ends_with(".cjs") {
-		// Check for Node.js installation and version in one go.
-		let command = if is_flatpak() { "flatpak-spawn" } else { "node" };
-		let extra_args = if is_flatpak() { vec!["--host", "node"] } else { vec![] };
-		let version_output = Command::new(command).args(&extra_args).arg("--version").output();
-		if version_output.is_err() || String::from_utf8(version_output.unwrap().stdout).unwrap().trim() < "v20.0.0" {
-			return Err(anyhow!("Node.js version 20.0.0 or higher is required"));
+	} else if matches!(
+		path::Path::new(&code_path.to_ascii_lowercase()).extension().and_then(|ext| ext.to_str()),
+		Some("js" | "mjs" | "cjs" | "ts")
+	) {
+		let entry = path.join(code_path);
+		if !entry.is_file() {
+			return Err(anyhow!("JavaScript plugin entry point is not a file: {}", entry.display()));
 		}
-
-		let info = info_param::make_info(plugin_uuid.to_owned(), manifest.version, true).await;
+		let mut command = js_runtime::SELECTED_RUNTIME.plugin_command(&entry, retry_after_bun_install.then_some(path.as_path())).await?;
+		let info = info_param::make_info(plugin_uuid.to_owned(), manifest.version, false).await;
 		let log_file = fs::File::create(log_dir().join("plugins").join(format!("{plugin_uuid}.log")))?;
 
 		spawner_tx
 			.send(Box::new(move || {
-				let mut command = Command::new(command);
 				command
 					.current_dir(path)
-					.args(extra_args)
-					.arg(code_path)
 					.args(args)
 					.arg(serde_json::to_string(&info)?)
 					.stdout(Stdio::from(log_file.try_clone()?))
 					.stderr(Stdio::from(log_file));
 				#[cfg(target_os = "linux")]
 				attach_parent_death_signal(&mut command);
-				#[cfg(target_os = "windows")]
-				{
-					use std::os::windows::process::CommandExt;
-					command.creation_flags(0x08000000);
-				}
-				Ok((plugin_uuid, PluginChildType::Node, command))
+				Ok((plugin_uuid, PluginChildType::Js, command))
 			}))
 			.map_err(|e| anyhow!(e.to_string()))?;
 	} else if use_wine {
@@ -379,7 +383,7 @@ pub async fn deactivate_plugin(uuid: &str) -> Result<(), anyhow::Error> {
 
 	if let Some(instance) = INSTANCES.lock().await.remove(uuid) {
 		match instance {
-			PluginInstance::Webview(mut child) | PluginInstance::Node(mut child) | PluginInstance::Wine(mut child) | PluginInstance::Native(mut child) => {
+			PluginInstance::Webview(mut child) | PluginInstance::Js(mut child) | PluginInstance::Wine(mut child) | PluginInstance::Native(mut child) => {
 				child.kill()?;
 				child.wait()?;
 			}
@@ -463,7 +467,7 @@ pub fn initialise_plugins() {
 							match child_type {
 								PluginChildType::Wine => PluginInstance::Wine(child),
 								PluginChildType::Native => PluginInstance::Native(child),
-								PluginChildType::Node => PluginInstance::Node(child),
+								PluginChildType::Js => PluginInstance::Js(child),
 								PluginChildType::Webview => PluginInstance::Webview(child),
 							},
 						);
@@ -484,12 +488,7 @@ pub fn initialise_plugins() {
 			};
 			let metadata = fs::metadata(&path).unwrap();
 			if metadata.is_dir() {
-				let spawner_tx = tx.clone();
-				tokio::spawn(async move {
-					if let Err(error) = initialise_plugin(path.clone(), spawner_tx).await {
-						warn!("Failed to initialise plugin at {}: {:#}", path.display(), error);
-					}
-				});
+				tokio::spawn(initialise_installed_plugin(path));
 			}
 		} else if let Err(error) = entry {
 			warn!("Failed to read entry of plugins directory: {}", error)

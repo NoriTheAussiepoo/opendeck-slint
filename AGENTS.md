@@ -148,6 +148,7 @@ Auto-switching: `application_watcher.rs` polls active window every 250ms, switch
 - `wry`/`tao`: webview helper; `rfd`: file dialogs; `interprocess`: single instance + argv forwarding (deep links)
 - `tokio-tungstenite`: WebSocket server for plugin communication
 - `tiny_http`: Static file server for plugin assets (icons, property inspectors)
+- `Bun` 1.1.0+: System runtime for `.js`, `.mjs`, `.cjs`, and `.ts` plugins. Node.js 20.0.0+ is selectable in Settings or via `OPENDECK_JS_RUNTIME=node`; the environment wins. Flatpak runs the runtime on the host.
 - `image`: Image loading/manipulation, format conversion for device displays
 - `enigo`: Keyboard/mouse input simulation (starter pack plugin)
 - `active-win-pos-rs`: Detect focused application for profile switching (polls every 250ms)

@@ -2,6 +2,7 @@
 //! only while it is shown: closing it drops it, opening it builds a fresh one from the backend's state.
 
 use crate::events::frontend;
+use crate::plugins::js_runtime::{self, JsRuntime};
 use crate::shared::{Action, ActionContext, ActionInstance, ActionState, Category, Context, DEVICES, Profile};
 use crate::ui::UiEvent;
 
@@ -45,6 +46,7 @@ thread_local! {
 struct Notice {
 	title: String,
 	body: String,
+	bun_installer: bool,
 }
 
 static NOTICES: Mutex<VecDeque<Notice>> = Mutex::new(VecDeque::new());
@@ -90,8 +92,20 @@ fn to_image(image: &RgbaImage) -> Image {
 
 /// Shows a message in the window (opening it if needed). Callable from any thread.
 pub fn notice(title: String, body: String) {
+	queue_notice(Notice { title, body, bun_installer: false });
+}
+
+pub fn bun_required() {
+	queue_notice(Notice {
+		title: "Bun is required".to_owned(),
+		body: "JavaScript and TypeScript plugins require Bun 1.1.0 or later. The official Bun installer installs it for your user account.".to_owned(),
+		bun_installer: true,
+	});
+}
+
+fn queue_notice(notice: Notice) {
 	if let Ok(mut notices) = NOTICES.lock() {
-		notices.push_back(Notice { title, body });
+		notices.push_back(notice);
 	}
 	let _ = slint::invoke_from_event_loop(|| {
 		if WINDOW.with(|w| w.borrow().is_none()) {
@@ -110,6 +124,7 @@ fn show_next_notice() {
 		b.set_notice_title(next.title.into());
 		b.set_notice_body(next.body.into());
 		b.set_notice_confirm(false);
+		b.set_notice_bun_installer(next.bun_installer);
 		b.set_notice_visible(true);
 	});
 }
@@ -148,7 +163,7 @@ pub fn run(start_hidden: bool) {
 	}
 
 	let has_tray = TRAY.with(|t| t.borrow().is_some());
-	if !start_hidden || !has_tray {
+	if !start_hidden || !has_tray || NOTICES.lock().is_ok_and(|notices| !notices.is_empty()) {
 		show_window();
 	}
 
@@ -1036,6 +1051,8 @@ fn install(name: String, request: crate::catalogue::InstallRequest) {
 fn refresh_settings() {
 	spawn(frontend::settings::get_settings(), |s| {
 		backend(|b| {
+			let env_override = js_runtime::env_override();
+			b.set_js_runtime_override(env_override.map_or("", JsRuntime::name).into());
 			b.set_settings(SettingsData {
 				language: s.language.into(),
 				brightness: s.brightness as i32,
@@ -1049,6 +1066,7 @@ fn refresh_settings() {
 				separatewine: s.separatewine,
 				developer: s.developer,
 				disableelgato: s.disableelgato,
+				use_node: s.js_runtime == JsRuntime::Node,
 			})
 		});
 	});
@@ -1068,6 +1086,7 @@ fn save_settings(data: SettingsData) {
 	settings.separatewine = data.separatewine;
 	settings.developer = data.developer;
 	settings.disableelgato = data.disableelgato;
+	settings.js_runtime = if data.use_node { JsRuntime::Node } else { JsRuntime::Bun };
 	run_task(async move { frontend::settings::set_settings(settings).await });
 }
 
@@ -1382,8 +1401,16 @@ fn wire(window: &MainWindow) {
 	b.on_open_url(|url| {
 		let _ = open::that_detached(url.as_str());
 	});
-	b.on_notice_answered(|_| {
-		backend(|b| b.set_notice_visible(false));
+	b.on_notice_answered(|accepted| {
+		backend(|b| {
+			if accepted && b.get_notice_visible() && b.get_notice_bun_installer() {
+				spawn(js_runtime::install_bun(), |result| match result {
+					Ok(()) => notice("Bun is ready".to_owned(), "OpenDeck is starting installed plugins that were waiting for Bun.".to_owned()),
+					Err(error) => notice("Could not install Bun".to_owned(), format!("{error:#}")),
+				});
+			}
+			b.set_notice_visible(false);
+		});
 		slint::Timer::single_shot(Duration::from_millis(50), show_next_notice);
 	});
 }
