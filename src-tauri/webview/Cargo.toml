@@ -1,0 +1,19 @@
+[package]
+name = "opendeck-webview"
+version = "2.14.3"
+description = "Runs OpenDeck's HTML plugins and property inspectors in a separate process"
+authors = ["nekename"]
+license = "GPL-3.0-or-later"
+edition = "2024"
+publish = false
+
+[dependencies]
+wry = { version = "0.57", features = ["devtools"] }
+tao = "0.37"
+ureq = "3.5"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+base64 = "0.22"
+open = "5.3"
+dirs = "7.0.0"
+image = { version = "0.25", default-features = false, features = ["png"] }

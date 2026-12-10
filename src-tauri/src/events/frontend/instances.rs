@@ -160,6 +160,7 @@ pub async fn move_instance(source: Context, destination: Context, retain: bool) 
 }
 
 pub async fn remove_instance(context: ActionContext) -> Result<(), Error> {
+	crate::webview_host::close_property_inspectors_of(&context);
 	let mut locks = acquire_locks_mut().await;
 	let slot = get_slot_mut(&(&context).into(), &mut locks).await?;
 	let Some(instance) = slot else {

@@ -71,3 +71,7 @@ slint = { version = "1.19.1", default-features = false, features = ["backend-win
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 slint = { version = "1.19.1", default-features = false, features = ["backend-winit"] }
 winreg = "0.56.0"
+
+[workspace]
+members = [".", "webview"]
+default-members = [".", "webview"]

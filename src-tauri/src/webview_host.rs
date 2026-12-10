@@ -20,6 +20,8 @@ pub fn helper_path() -> Result<PathBuf, anyhow::Error> {
 pub fn plugin_command(title: &str, url: &str, init_script: &str, debug: bool) -> Result<Command, anyhow::Error> {
 	let mut command = Command::new(helper_path()?);
 	command.args(["plugin", "--title", title, "--url", url, "--eval", init_script]);
+	// The helper exits when this pipe closes, so it never outlives OpenDeck.
+	command.stdin(std::process::Stdio::piped());
 	if debug {
 		command.arg("--debug");
 	}
@@ -85,6 +87,7 @@ pub fn open_property_inspector(instance: &crate::shared::ActionInstance) -> Resu
 		.args(["inspector", "--title", &format!("{} — {}", instance.action.name, crate::shared::PRODUCT_NAME), "--url"])
 		.arg(webserver_url(&instance.action.property_inspector))
 		.args(["--eval", &script])
+		.stdin(std::process::Stdio::piped())
 		.spawn()?;
 	PROPERTY_INSPECTORS.lock().unwrap().insert(context.clone(), child);
 
@@ -111,6 +114,21 @@ pub fn close_property_inspector(context: &crate::shared::ActionContext) {
 	if let Some(mut child) = PROPERTY_INSPECTORS.lock().unwrap().remove(context) {
 		let _ = child.kill();
 		let _ = child.wait();
+	}
+}
+
+/// Closes the property inspectors of an instance that is going away (and of its children, for a parent).
+pub fn close_property_inspectors_of(context: &crate::shared::ActionContext) {
+	let slot: crate::shared::Context = context.into();
+	let matching: Vec<_> = PROPERTY_INSPECTORS
+		.lock()
+		.unwrap()
+		.keys()
+		.filter(|c| *c == context || (context.index == 0 && crate::shared::Context::from(*c) == slot))
+		.cloned()
+		.collect();
+	for c in matching {
+		close_property_inspector(&c);
 	}
 }
 
