@@ -22,13 +22,7 @@ impl Log for Logger {
 		if !self.enabled(record.metadata()) {
 			return;
 		}
-		let line = format!(
-			"[{}][{}][{}] {}\n",
-			chrono::Local::now().format("%Y-%m-%d][%H:%M:%S"),
-			record.target(),
-			record.level(),
-			record.args()
-		);
+		let line = format!("[{}][{}][{}] {}\n", chrono::Local::now().format("%Y-%m-%d][%H:%M:%S"), record.target(), record.level(), record.args());
 		let _ = std::io::stdout().write_all(line.as_bytes());
 		if let Some(file) = &self.file
 			&& let Ok(mut file) = file.lock()

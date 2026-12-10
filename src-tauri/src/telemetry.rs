@@ -82,13 +82,7 @@ pub async fn flush() {
 	}
 	let client = reqwest::Client::new();
 	for chunk in events.chunks(25) {
-		let result = client
-			.post(URL)
-			.header("App-Key", APP_KEY)
-			.timeout(Duration::from_secs(10))
-			.json(&chunk)
-			.send()
-			.await;
+		let result = client.post(URL).header("App-Key", APP_KEY).timeout(Duration::from_secs(10)).json(&chunk).send().await;
 		if let Err(error) = result {
 			log::debug!("Failed to send statistics: {error}");
 		}

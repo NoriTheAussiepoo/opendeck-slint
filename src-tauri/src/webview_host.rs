@@ -28,8 +28,7 @@ pub fn plugin_command(title: &str, url: &str, init_script: &str, debug: bool) ->
 	Ok(command)
 }
 
-static PROPERTY_INSPECTORS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<crate::shared::ActionContext, std::process::Child>>> =
-	std::sync::LazyLock::new(Default::default);
+static PROPERTY_INSPECTORS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<crate::shared::ActionContext, std::process::Child>>> = std::sync::LazyLock::new(Default::default);
 
 fn webserver_url(path: &str) -> String {
 	let path = path.replace(std::path::MAIN_SEPARATOR, "/");

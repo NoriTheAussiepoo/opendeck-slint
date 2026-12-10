@@ -65,4 +65,3 @@ pub async fn set_application_profiles(value: crate::application_watcher::Applica
 	store.value = value;
 	Ok(store.save()?)
 }
-

@@ -148,7 +148,12 @@ async fn render_slot(context: &Context) -> Result<(), anyhow::Error> {
 	let Some(state) = instance.states.get(instance.current_state as usize).cloned() else {
 		return Ok(());
 	};
-	let fallback = instance.action.states.get(instance.current_state as usize).map(|s| s.image.clone()).unwrap_or_else(|| instance.action.icon.clone());
+	let fallback = instance
+		.action
+		.states
+		.get(instance.current_state as usize)
+		.map(|s| s.image.clone())
+		.unwrap_or_else(|| instance.action.icon.clone());
 	let flash = FLASHES.get(&instance.context).map(|f| f.0);
 	let flags = Flags {
 		show_ok: flash == Some(Flash::Ok),

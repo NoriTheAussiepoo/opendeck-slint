@@ -3,8 +3,6 @@ use super::Error;
 use crate::shared::DEVICES;
 use crate::store::profiles::{PROFILE_STORES, acquire_locks_mut, save_profile_now};
 
-
-
 pub async fn get_selected_profile(device: String) -> Result<crate::shared::Profile, Error> {
 	let mut locks = acquire_locks_mut().await;
 	if !DEVICES.contains_key(&device) {

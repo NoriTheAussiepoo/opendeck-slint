@@ -48,7 +48,6 @@ pub fn open_log_directory() -> Result<(), Error> {
 	Ok(())
 }
 
-
 fn add_dir_to_zip<W: Write + std::io::Seek>(zip: &mut ZipWriter<W>, base_dir: &Path, current_dir: &Path, options: FileOptions<()>, skip_paths: &[PathBuf]) -> std::io::Result<()> {
 	for entry in read_dir(current_dir)? {
 		let entry = entry?;

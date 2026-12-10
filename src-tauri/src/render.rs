@@ -65,7 +65,7 @@ pub struct Flags {
 
 enum Source {
 	Raster(Pixmap),
-	Svg(usvg::Tree),
+	Svg(Box<usvg::Tree>),
 }
 
 impl Source {
@@ -107,13 +107,13 @@ fn svg_options() -> usvg::Options<'static> {
 fn parse_svg(data: &[u8], resources_dir: Option<&Path>) -> Option<Source> {
 	let mut options = svg_options();
 	options.resources_dir = resources_dir.map(Path::to_path_buf);
-	usvg::Tree::from_data(data, &options).ok().map(Source::Svg)
+	usvg::Tree::from_data(data, &options).ok().map(|t| Source::Svg(Box::new(t)))
 }
 
 fn raster_to_pixmap(image: RgbaImage) -> Option<Pixmap> {
 	let (w, h) = image.dimensions();
 	let mut data = image.into_raw();
-	for px in data.chunks_exact_mut(4) {
+	for px in data.as_chunks_mut::<4>().0 {
 		let a = px[3] as u16;
 		px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
 		px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
@@ -341,7 +341,7 @@ pub fn render_state(state: &ActionState, fallback: Option<&str>, width: u32, hei
 		}
 	}
 
-	if flags.rotation % 360 != 0
+	if !flags.rotation.is_multiple_of(360)
 		&& let Some(mut rotated) = Pixmap::new(canvas.width(), canvas.height())
 	{
 		let transform = Transform::from_rotate_at(flags.rotation as f32, w / 2.0, h / 2.0);
@@ -355,7 +355,7 @@ pub fn render_state(state: &ActionState, fallback: Option<&str>, width: u32, hei
 fn pixmap_to_rgba(pixmap: Pixmap) -> RgbaImage {
 	let (w, h) = (pixmap.width(), pixmap.height());
 	let mut data = pixmap.take();
-	for px in data.chunks_exact_mut(4) {
+	for px in data.as_chunks_mut::<4>().0 {
 		let a = px[3] as u16;
 		if a != 0 && a != 255 {
 			px[0] = ((px[0] as u16 * 255 + a / 2) / a).min(255) as u8;

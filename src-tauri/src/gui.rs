@@ -279,7 +279,9 @@ fn load_everything() {
 	refresh_settings();
 	refresh_devices();
 	refresh_categories();
-	spawn(frontend::get_applications(), |apps| backend(|b| b.set_applications(model(apps.into_iter().map(SharedString::from).collect()))));
+	spawn(frontend::get_applications(), |apps| {
+		backend(|b| b.set_applications(model(apps.into_iter().map(SharedString::from).collect())))
+	});
 	refresh_application_profiles();
 }
 
@@ -503,7 +505,9 @@ fn apply_update_state(context: ActionContext, contents: Option<ActionInstance>) 
 		if profile.id != context.profile {
 			return false;
 		}
-		let Some(entry) = instance_at_mut(profile, &context.controller, context.position) else { return false };
+		let Some(entry) = instance_at_mut(profile, &context.controller, context.position) else {
+			return false;
+		};
 		if context.index == 0 {
 			*entry = contents;
 		} else if let Some(parent) = entry.as_mut()
@@ -569,7 +573,9 @@ fn plugin_name(id: &str) -> String {
 	if let Some(name) = STATE.with(|s| s.borrow().plugin_names.get(id).cloned()) {
 		return name;
 	}
-	let name = crate::plugins::manifest::read_manifest(&crate::shared::config_dir().join("plugins").join(id)).map(|m| m.name).unwrap_or_else(|_| id.to_owned());
+	let name = crate::plugins::manifest::read_manifest(&crate::shared::config_dir().join("plugins").join(id))
+		.map(|m| m.name)
+		.unwrap_or_else(|_| id.to_owned());
 	STATE.with(|s| s.borrow_mut().plugin_names.insert(id.to_owned(), name.clone()));
 	name
 }
@@ -780,7 +786,10 @@ fn choose_image() {
 	let index = STATE.with(|s| s.borrow().edited_state);
 	spawn(
 		async {
-			let file = rfd::AsyncFileDialog::new().add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]).pick_file().await?;
+			let file = rfd::AsyncFileDialog::new()
+				.add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"])
+				.pick_file()
+				.await?;
 			let bytes = std::fs::read(file.path()).ok()?;
 			crate::render::resize_to_data_url(&bytes)
 		},
@@ -798,7 +807,13 @@ fn reset_image() {
 	let Some(instance) = inspected_instance() else { return };
 	let index = STATE.with(|s| s.borrow().edited_state);
 	let Some(mut state) = instance.states.get(index).cloned() else { return };
-	state.image = instance.action.states.get(index).map(|s| s.image.clone()).filter(|i| !i.is_empty()).unwrap_or_else(|| instance.action.icon.clone());
+	state.image = instance
+		.action
+		.states
+		.get(index)
+		.map(|s| s.image.clone())
+		.filter(|i| !i.is_empty())
+		.unwrap_or_else(|| instance.action.icon.clone());
 	state.image_override = None;
 	set_state(instance.context, index, state, false);
 }
@@ -812,14 +827,14 @@ fn transfer(text: String) -> DataTransfer {
 }
 
 enum Dragged {
-	Action(Action),
+	Action(Box<Action>),
 	Slot(Context),
 }
 
 fn dragged(data: &DataTransfer) -> Option<Dragged> {
 	let text = data.plain_text().ok()?;
 	if let Some(uuid) = text.strip_prefix("opendeck-action:") {
-		return find_action(uuid).map(Dragged::Action);
+		return find_action(uuid).map(|a| Dragged::Action(Box::new(a)));
 	}
 	if let Some(rest) = text.strip_prefix("opendeck-slot:") {
 		let (controller, position) = rest.split_once(':')?;
@@ -850,7 +865,7 @@ fn drop_on_slot(data: &DataTransfer, controller: &str, position: i32, copy: bool
 	match dragged(data) {
 		Some(Dragged::Action(action)) => {
 			let target2 = target.clone();
-			spawn(frontend::instances::create_instance(action, target), move |result| match result {
+			spawn(frontend::instances::create_instance(*action, target), move |result| match result {
 				Ok(_) => reload_profile_then_select(Some(target2)),
 				Err(error) => notice("Could not add the action".to_owned(), error.description),
 			});
@@ -941,7 +956,7 @@ fn apply_search() {
 fn refresh_plugins() {
 	spawn(frontend::plugins::list_plugins(), |plugins| {
 		let Ok(mut plugins) = plugins else { return };
-		plugins.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+		plugins.sort_by_cached_key(|p| p.name.to_lowercase());
 		let items: Vec<PluginItem> = plugins
 			.into_iter()
 			.map(|p| PluginItem {
@@ -1076,7 +1091,7 @@ fn push_application_profiles() {
 			})
 			.collect()
 	});
-	rows.sort_by(|a, b| (a.application != "opendeck_default", a.application.to_lowercase()).cmp(&(b.application != "opendeck_default", b.application.to_lowercase())));
+	rows.sort_by_cached_key(|r| (r.application != "opendeck_default", r.application.to_lowercase()));
 	backend(|b| b.set_application_profiles(model(rows)));
 }
 
@@ -1089,9 +1104,9 @@ fn save_application_profiles() {
 // ---------------------------------------------------------------- wiring
 
 fn wire(window: &MainWindow) {
-	window.global::<Util>().on_parse_color(|value| {
-		crate::render::parse_colour_rgba(&value).map(|(r, g, b, a)| slint::Color::from_argb_u8(a, r, g, b)).unwrap_or_default()
-	});
+	window
+		.global::<Util>()
+		.on_parse_color(|value| crate::render::parse_colour_rgba(&value).map(|(r, g, b, a)| slint::Color::from_argb_u8(a, r, g, b)).unwrap_or_default());
 
 	window.global::<Util>().on_contains(|haystack, needle| haystack.to_lowercase().contains(&needle.to_lowercase()));
 
@@ -1294,15 +1309,12 @@ fn wire(window: &MainWindow) {
 	b.on_refresh_plugins(refresh_plugins);
 	b.on_load_catalogue(load_catalogue);
 	b.on_install_plugin_file(|| {
-		spawn(
-			rfd::AsyncFileDialog::new().add_filter("Stream Deck plugin", &["streamDeckPlugin", "zip"]).pick_file(),
-			|file| {
-				let Some(file) = file else { return };
-				let path = file.path().to_path_buf();
-				let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-				install(name, crate::catalogue::InstallRequest::File(path));
-			},
-		);
+		spawn(rfd::AsyncFileDialog::new().add_filter("Stream Deck plugin", &["streamDeckPlugin", "zip"]).pick_file(), |file| {
+			let Some(file) = file else { return };
+			let path = file.path().to_path_buf();
+			let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+			install(name, crate::catalogue::InstallRequest::File(path));
+		});
 	});
 	b.on_install_from_catalogue(|source, id| {
 		let name = backend_catalogue_name(&id).unwrap_or_else(|| id.to_string());

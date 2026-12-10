@@ -66,6 +66,7 @@ pub fn log_dir() -> std::path::PathBuf {
 /// Get the directory holding the builtin plugins shipped with the application, if any.
 pub fn builtin_plugins_dir() -> Option<std::path::PathBuf> {
 	let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+	#[allow(unused_mut)]
 	let mut candidates = vec![exe_dir.join("plugins")];
 	#[cfg(target_os = "linux")]
 	candidates.push(std::path::PathBuf::from("/usr/lib/OpenDeck/plugins"));

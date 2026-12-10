@@ -98,7 +98,6 @@ fn main() {
 	device_sleep::init_device_sleep();
 	power_events::init_power_events();
 
-	#[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
 	deep_link::register_all();
 
 	if store::get_settings().value.updatecheck {
@@ -138,9 +137,7 @@ fn check_version() -> bool {
 				settings.value.statistics = false;
 				gui::notice(
 					format!("{PRODUCT_NAME} has successfully been installed"),
-					format!(
-						"Thanks for installing {PRODUCT_NAME}!\nIf you have any issues, please reach out on any of the support channels listed on GitHub."
-					),
+					format!("Thanks for installing {PRODUCT_NAME}!\nIf you have any issues, please reach out on any of the support channels listed on GitHub."),
 				);
 			} else {
 				gui::notice(

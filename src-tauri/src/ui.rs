@@ -5,6 +5,8 @@ use crate::shared::{ActionContext, ActionInstance, Context};
 
 use std::sync::RwLock;
 
+// Events are short-lived and sent one at a time; boxing the instance would only add allocations.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 pub enum UiEvent {
 	/// The set of connected devices changed.

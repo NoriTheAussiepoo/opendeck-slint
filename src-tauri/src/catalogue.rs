@@ -106,7 +106,11 @@ fn pick_asset(assets: &[serde_json::Value]) -> Option<String> {
 }
 
 async fn github_download_url(repository: &str) -> Result<String, anyhow::Error> {
-	let path = repository.trim_end_matches('/').split("github.com/").nth(1).ok_or_else(|| anyhow::anyhow!("not a GitHub repository: {repository}"))?;
+	let path = repository
+		.trim_end_matches('/')
+		.split("github.com/")
+		.nth(1)
+		.ok_or_else(|| anyhow::anyhow!("not a GitHub repository: {repository}"))?;
 	let releases: Vec<serde_json::Value> = client()
 		.get(format!("https://api.github.com/repos/{path}/releases"))
 		.header("Accept", "application/vnd.github+json")
@@ -138,7 +142,9 @@ pub async fn install(request: InstallRequest) -> Result<(), anyhow::Error> {
 			(Some(url), None, Some(id))
 		}
 	};
-	crate::events::frontend::plugins::install_plugin(url, file, fallback_id).await.map_err(|e| anyhow::anyhow!(e.description))
+	crate::events::frontend::plugins::install_plugin(url, file, fallback_id)
+		.await
+		.map_err(|e| anyhow::anyhow!(e.description))
 }
 
 #[cfg(test)]

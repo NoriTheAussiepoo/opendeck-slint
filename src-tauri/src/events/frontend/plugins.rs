@@ -42,7 +42,11 @@ pub async fn list_plugins() -> Result<Vec<PluginInfo>, Error> {
 			};
 			plugins.push(PluginInfo {
 				// Some manifests have a blank name; show the ID instead.
-				name: if manifest.name.trim().is_empty() { id.trim_end_matches(".sdPlugin").to_owned() } else { manifest.name },
+				name: if manifest.name.trim().is_empty() {
+					id.trim_end_matches(".sdPlugin").to_owned()
+				} else {
+					manifest.name
+				},
 				author: manifest.author,
 				icon: crate::shared::convert_icon(path.join(manifest.icon).to_str().unwrap().to_owned()),
 				version: manifest.version,

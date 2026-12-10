@@ -230,7 +230,9 @@ fn main() {
 				let _ = webview.evaluate_script(&script);
 			}
 			Event::UserEvent(UserEvent::Exit) => *control_flow = ControlFlow::Exit,
-			Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+			Event::WindowEvent {
+				event: WindowEvent::CloseRequested, ..
+			} => {
 				if inspector {
 					*control_flow = ControlFlow::Exit;
 				} else {
