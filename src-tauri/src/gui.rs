@@ -567,7 +567,8 @@ fn icon_path(plugin: &str, icon: &str) -> String {
 }
 
 fn plugin_name(id: &str) -> String {
-	if id.is_empty() {
+	// Built-in actions (multi/toggle action) belong to the "opendeck" pseudo-plugin.
+	if id.is_empty() || id == "opendeck" {
 		return crate::shared::PRODUCT_NAME.to_owned();
 	}
 	if let Some(name) = STATE.with(|s| s.borrow().plugin_names.get(id).cloned()) {
