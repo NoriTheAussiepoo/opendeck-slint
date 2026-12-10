@@ -46,6 +46,7 @@ thread_local! {
 struct Notice {
 	title: String,
 	body: String,
+	installation_guide: &'static str,
 	bun_installer: bool,
 }
 
@@ -92,14 +93,30 @@ fn to_image(image: &RgbaImage) -> Image {
 
 /// Shows a message in the window (opening it if needed). Callable from any thread.
 pub fn notice(title: String, body: String) {
-	queue_notice(Notice { title, body, bun_installer: false });
+	queue_notice(Notice {
+		title,
+		body,
+		installation_guide: "",
+		bun_installer: false,
+	});
 }
 
 pub fn bun_required() {
 	queue_notice(Notice {
 		title: "Bun is required".to_owned(),
 		body: "JavaScript and TypeScript plugins require Bun 1.1.0 or later. The official Bun installer installs it for your user account.".to_owned(),
+		installation_guide: "https://bun.sh/docs/installation",
 		bun_installer: true,
+	});
+}
+
+pub fn deno_required() {
+	queue_notice(Notice {
+		title: "Deno is required".to_owned(),
+		body: "Deno 2.9.0 or later is required for JavaScript and TypeScript plugins. Install or update Deno, then restart OpenDeck. You can also choose Bun or Node.js under Settings → Advanced."
+			.to_owned(),
+		installation_guide: "https://docs.deno.com/runtime/getting_started/installation/",
+		bun_installer: false,
 	});
 }
 
@@ -124,6 +141,7 @@ fn show_next_notice() {
 		b.set_notice_title(next.title.into());
 		b.set_notice_body(next.body.into());
 		b.set_notice_confirm(false);
+		b.set_notice_installation_guide(next.installation_guide.into());
 		b.set_notice_bun_installer(next.bun_installer);
 		b.set_notice_visible(true);
 	});
@@ -1066,7 +1084,7 @@ fn refresh_settings() {
 				separatewine: s.separatewine,
 				developer: s.developer,
 				disableelgato: s.disableelgato,
-				use_node: s.js_runtime == JsRuntime::Node,
+				js_runtime: s.js_runtime.id().into(),
 			})
 		});
 	});
@@ -1086,7 +1104,9 @@ fn save_settings(data: SettingsData) {
 	settings.separatewine = data.separatewine;
 	settings.developer = data.developer;
 	settings.disableelgato = data.disableelgato;
-	settings.js_runtime = if data.use_node { JsRuntime::Node } else { JsRuntime::Bun };
+	if let Some(runtime) = JsRuntime::from_id(data.js_runtime.as_str()) {
+		settings.js_runtime = runtime;
+	}
 	run_task(async move { frontend::settings::set_settings(settings).await });
 }
 

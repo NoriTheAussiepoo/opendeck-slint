@@ -162,7 +162,7 @@ impl Default for Settings {
 			separatewine: false,
 			developer: false,
 			disableelgato: false,
-			js_runtime: JsRuntime::Bun,
+			js_runtime: JsRuntime::default(),
 		}
 	}
 }
@@ -175,3 +175,21 @@ pub fn get_settings() -> Store<Settings> {
 
 pub static SETTINGS_MUT: std::sync::LazyLock<tokio::sync::Mutex<Store<Settings>>> =
 	std::sync::LazyLock::new(|| tokio::sync::Mutex::new(Store::new_concurrent("settings", &crate::shared::config_dir(), Settings::default())));
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn defaults_to_deno_and_preserves_saved_runtime_choices() {
+		let legacy: Settings = serde_json::from_value(serde_json::json!({"brightness": 35})).unwrap();
+		assert_eq!(legacy.js_runtime, JsRuntime::Deno);
+		assert_eq!(legacy.brightness, 35);
+
+		for runtime in [JsRuntime::Deno, JsRuntime::Bun, JsRuntime::Node] {
+			let settings: Settings = serde_json::from_value(serde_json::json!({"js_runtime": runtime.id()})).unwrap();
+			assert_eq!(settings.js_runtime, runtime);
+			assert_eq!(serde_json::to_value(settings).unwrap()["js_runtime"], runtime.id());
+		}
+	}
+}

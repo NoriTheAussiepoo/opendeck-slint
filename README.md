@@ -28,11 +28,11 @@ Special thanks go to the developers of [Slint](https://slint.dev/), [wry](https:
 
 ### JavaScript and TypeScript plugins
 
-Install [Bun](https://bun.sh/docs/installation) 1.1.0 or later to run `.js`, `.mjs`, `.cjs`, and `.ts` plugins in this Slint fork. OpenDeck checks the system PATH and `~/.bun/bin` (also on Windows) and offers the official per-user installer when Bun is unavailable. Flatpak uses Bun from the host.
+The Slint fork uses [Deno](https://docs.deno.com/runtime/getting_started/installation/) 2.9.0 or later by default for `.js`, `.mjs`, `.cjs`, and `.ts` plugins. OpenDeck looks for Deno on PATH and in `~/.deno/bin`. If Deno is unavailable or too old, OpenDeck opens a notice with the official installation guide.
 
-For plugin compatibility, select **Node.js** under **Settings → Advanced → JavaScript plugin runtime** and restart OpenDeck. Install Node.js 20.0.0 or later for this option. `OPENDECK_JS_RUNTIME=node` or `OPENDECK_JS_RUNTIME=bun` takes precedence over the saved setting.
+Select **Deno**, **Bun** (1.1.0 or later), or **Node.js** (20.0.0 or later) under **Settings → Advanced → JavaScript plugin runtime** and restart OpenDeck. Existing runtime settings carry over. `OPENDECK_JS_RUNTIME=deno`, `OPENDECK_JS_RUNTIME=bun`, or `OPENDECK_JS_RUNTIME=node` takes precedence over Settings.
 
-This experiment branch also accepts `OPENDECK_JS_RUNTIME=deno` with Deno 2.9.0 or later on PATH. It runs existing plugins with the same permissions as the Bun and Node.js launchers and uses their packaged dependencies.
+When Bun is selected, OpenDeck also checks `~/.bun/bin` and can run the official per-user installer after confirmation. Flatpak launches the selected runtime on the host.
 
 ### Linux
 
