@@ -89,11 +89,37 @@ impl Source {
 					quality: FilterQuality::Bicubic,
 					..Default::default()
 				};
-				target.draw_pixmap(0, 0, p.as_ref(), &paint, transform, None);
+				// tiny-skia samples without mipmaps, so shrinking a large image (plugins often send 288 px
+				// or more) aliases. Shrink it with a proper filter first, then draw it at 1:1.
+				let (tw, th) = (rect.width().round() as u32, rect.height().round() as u32);
+				if (tw as f32) < w * 0.9
+					&& tw > 0
+					&& th > 0
+					&& let Some(small) = downscale(p, tw, th)
+				{
+					let at = Transform::from_translate(rect.x().round(), rect.y().round());
+					target.draw_pixmap(0, 0, small.as_ref(), &paint, at, None);
+				} else {
+					target.draw_pixmap(0, 0, p.as_ref(), &paint, transform, None);
+				}
 			}
 			Source::Svg(tree) => resvg::render(tree, transform, &mut target.as_mut()),
 		}
 	}
+}
+
+/// Resizes a premultiplied pixmap with Lanczos3 (filtering premultiplied data keeps edges free of dark fringes).
+fn downscale(pixmap: &Pixmap, width: u32, height: u32) -> Option<Pixmap> {
+	let source = RgbaImage::from_raw(pixmap.width(), pixmap.height(), pixmap.data().to_vec())?;
+	let mut data = image::imageops::resize(&source, width, height, image::imageops::FilterType::Lanczos3).into_raw();
+	// Lanczos rings; keep every channel within alpha so the data stays valid premultiplied colour.
+	for px in data.as_chunks_mut::<4>().0 {
+		let a = px[3];
+		px[0] = px[0].min(a);
+		px[1] = px[1].min(a);
+		px[2] = px[2].min(a);
+	}
+	Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(width, height)?)
 }
 
 fn svg_options() -> usvg::Options<'static> {
@@ -366,13 +392,18 @@ fn pixmap_to_rgba(pixmap: Pixmap) -> RgbaImage {
 	RgbaImage::from_raw(w, h, data).unwrap_or_else(|| RgbaImage::new(w, h))
 }
 
-/// Encodes a rendered image the way the canvas did for the device (`toDataURL("image/jpeg")`): transparent
-/// pixels become black.
-pub fn to_jpeg_data_url(image: &RgbaImage) -> String {
-	let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
-	let mut buf = Vec::new();
-	let _ = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 92).encode_image(&rgb);
-	format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(&buf))
+/// Encodes a rendered image for the device as a lossless PNG data URL, composited onto black (keys have no
+/// transparency). The device code does the one lossy encode, at the key's native size; encoding JPEG here
+/// as well compressed every image twice.
+pub fn to_device_data_url(image: &RgbaImage) -> String {
+	let rgb = image::RgbImage::from_fn(image.width(), image.height(), |x, y| {
+		let [r, g, b, a] = image.get_pixel(x, y).0;
+		let over_black = |c: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
+		image::Rgb([over_black(r), over_black(g), over_black(b)])
+	});
+	let mut buf = std::io::Cursor::new(Vec::new());
+	let _ = rgb.write_to(&mut buf, image::ImageFormat::Png);
+	format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf.get_ref()))
 }
 
 /// Resizes an image a user picked to 288x288, keeping its aspect ratio, as a PNG data URL.

@@ -10,7 +10,7 @@ use base64::Engine as _;
 use elgato_streamdeck::{
 	AsyncStreamDeck, DeviceStateUpdate,
 	images::{ImageRect, convert_image_with_format_async},
-	info::{ImageRotation, Kind},
+	info::{ImageFormat, ImageMirroring, ImageMode, ImageRotation, Kind},
 };
 use image::GenericImageView as _;
 use tokio::sync::RwLock;
@@ -25,6 +25,47 @@ fn extract_average_colour(img: &image::DynamicImage) -> (u8, u8, u8) {
 		.fold((0u64, 0u64, 0u64), |(r, g, b), (_, _, pixel)| (r + pixel[0] as u64, g + pixel[1] as u64, b + pixel[2] as u64));
 	let count = (img.width() * img.height()).max(1) as u64;
 	((r_sum / count) as u8, (g_sum / count) as u8, (b_sum / count) as u8)
+}
+
+/// Quality of the one JPEG encode an image gets on its way to the device.
+const DEVICE_JPEG_QUALITY: u8 = 95;
+
+/// Converts an image to a device's native format. Like `convert_image_with_format`, but resizes with
+/// Lanczos3 instead of Triangle and encodes JPEG without chroma subsampling (the `image` crate's encoder is
+/// fixed at 4:2:2 and quality 90 there, which smears coloured edges and small text on 72 px keys).
+fn encode_for_device(format: ImageFormat, image: image::DynamicImage) -> Result<Vec<u8>, anyhow::Error> {
+	let (width, height) = (format.size.0 as u32, format.size.1 as u32);
+	let image = match format.rotation {
+		ImageRotation::Rot0 => image,
+		ImageRotation::Rot90 => image.rotate90(),
+		ImageRotation::Rot180 => image.rotate180(),
+		ImageRotation::Rot270 => image.rotate270(),
+	};
+	let image = if image.dimensions() == (width, height) {
+		image
+	} else {
+		image.resize_exact(width, height, image::imageops::FilterType::Lanczos3)
+	};
+	let image = match format.mirror {
+		ImageMirroring::None => image,
+		ImageMirroring::X => image.fliph(),
+		ImageMirroring::Y => image.flipv(),
+		ImageMirroring::Both => image.fliph().flipv(),
+	};
+	match format.mode {
+		ImageMode::JPEG => encode_jpeg(&image.into_rgb8()),
+		// Lossless (BMP) or nothing: the crate's conversion is already exact at the native size.
+		_ => Ok(convert_image_with_format_async(format, image)?),
+	}
+}
+
+/// JPEG for the device: 4:4:4 (no chroma subsampling) at `DEVICE_JPEG_QUALITY`.
+fn encode_jpeg(rgb: &image::RgbImage) -> Result<Vec<u8>, anyhow::Error> {
+	let mut buf = Vec::new();
+	let mut encoder = jpeg_encoder::Encoder::new(&mut buf, DEVICE_JPEG_QUALITY);
+	encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
+	encoder.encode(rgb.as_raw(), rgb.width() as u16, rgb.height() as u16, jpeg_encoder::ColorType::Rgb)?;
+	Ok(buf)
 }
 
 pub async fn update_image(context: &crate::shared::Context, image: Option<&str>) -> Result<(), anyhow::Error> {
@@ -50,19 +91,25 @@ pub async fn update_image(context: &crate::shared::Context, image: Option<&str>)
 					ImageRotation::Rot180 => img.rotate180(),
 					ImageRotation::Rot270 => img.rotate270(),
 				};
-				device.write_lcd(context.position as u16 * 200, 0, &ImageRect::from_image_async(img)?).await?;
+				let rect = ImageRect {
+					w: img.width() as u16,
+					h: img.height() as u16,
+					data: encode_jpeg(&img.into_rgb8())?,
+				};
+				device.write_lcd(context.position as u16 * 200, 0, &rect).await?;
 			} else if context.controller == "Infobar" {
 				let img = image::load_from_memory(&bytes)?;
 				let Some(format) = device.kind().lcd_image_format() else {
 					return Err(anyhow::anyhow!("Failed to get LCD image format"));
 				};
-				let data = convert_image_with_format_async(format, img.resize_exact(248, 58, image::imageops::FilterType::Lanczos3))?;
+				let data = encode_for_device(format, img.resize_exact(248, 58, image::imageops::FilterType::Lanczos3))?;
 				device.write_lcd_fill(&data).await?;
 			} else if is_touch_point {
 				let (r, g, b) = extract_average_colour(&image::load_from_memory(&bytes)?);
 				device.set_touchpoint_color(context.position - key_count, r, g, b).await?;
 			} else {
-				device.set_button_image(context.position, image::load_from_memory(&bytes)?).await?;
+				let data = encode_for_device(kind.key_image_format(), image::load_from_memory(&bytes)?)?;
+				device.write_image(context.position, &data).await?;
 			}
 		} else if context.controller == "Encoder" {
 			let mut img = image::DynamicImage::new_rgb8(200, 100);
