@@ -164,7 +164,7 @@ async fn render_slot(context: &Context) -> Result<(), anyhow::Error> {
 	let (width, height) = slot_size(context);
 
 	let image = tokio::task::spawn_blocking(move || render::render_state(&state, Some(&fallback), width, height, flags)).await?;
-	let data_url = render::to_jpeg_data_url(&image);
+	let data_url = render::to_device_data_url(&image);
 	RENDERED.insert(context.clone(), Arc::new(image));
 	crate::ui::emit(crate::ui::UiEvent::SlotImage(context.clone()));
 	crate::events::outbound::devices::update_image(context.clone(), Some(data_url)).await
