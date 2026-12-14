@@ -3,7 +3,7 @@
 import { CheckBox, LineEdit, ScrollView, ComboBox, SpinBox, Switch, Slider } from "std-widgets.slint";
 import { Theme, Util } from "theme.slint";
 import { Icon, IconButton, Button2, SectionLabel, Field, Divider, Badge } from "widgets.slint";
-import { Backend, PluginItem, CatalogueItem, SettingsData } from "backend.slint";
+import { Backend, PluginItem, PluginRuntime, CatalogueItem, SettingsData } from "backend.slint";
 
 // A card over a dimmed backdrop. Clicking the backdrop or pressing Escape closes it.
 export component Modal inherits Rectangle {
@@ -303,6 +303,7 @@ export component SettingsPage inherits Modal {
 
 component PluginRow inherits Rectangle {
     in property <PluginItem> plugin;
+    property <string> runtime: plugin.runtime == PluginRuntime.native ? @tr("Compiled, no runtime") : plugin.runtime == PluginRuntime.bundled ? @tr("{} runtime included", plugin.runtime-name) : plugin.runtime == PluginRuntime.external ? @tr("Runs on {}", plugin.runtime-name) : plugin.runtime == PluginRuntime.webview ? @tr("Runs in a webview") : @tr("No code for this system");
 
     height: 56px;
     border-radius: Theme.radius-m;
@@ -336,6 +337,19 @@ component PluginRow inherits Rectangle {
                     text: @tr("BUILT IN");
                     tone: Theme.accent;
                 }
+                if plugin.opendeck: Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("OPENDECK");
+                    tone: Theme.success;
+                }
+                if plugin.stream-deck: Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("STREAM DECK");
+                }
+                if plugin.language != "": Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: plugin.language;
+                }
                 if !plugin.registered: Badge {
                     y: (parent.height - self.height) / 2;
                     text: @tr("NOT RUNNING");
@@ -343,7 +357,7 @@ component PluginRow inherits Rectangle {
                 }
             }
             Text {
-                text: plugin.author + " · v" + plugin.version;
+                text: plugin.author + " · v" + plugin.version + " · " + runtime + (plugin.wine ? " · " + @tr("through Wine") : "");
                 overflow: elide;
                 font-size: Theme.font-s;
                 color: Theme.text-muted;

@@ -4632,6 +4632,7 @@ dependencies = [
  "libc",
  "log",
  "log-panics",
+ "memchr",
  "open",
  "os_info",
  "path-slash",

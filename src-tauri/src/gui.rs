@@ -3,11 +3,12 @@
 
 use crate::events::frontend;
 use crate::plugins::js_runtime::{self, JsRuntime};
+use crate::plugins::kind::Runtime;
 use crate::shared::{Action, ActionContext, ActionInstance, ActionState, Category, Context, DEVICES, Profile};
 use crate::ui::UiEvent;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -29,6 +30,8 @@ struct State {
 	edited_state: usize,
 	copied: Option<Context>,
 	categories: HashMap<String, Category>,
+	/// Categories opened in the action library; kept here because replacing the model resets the rows.
+	expanded_categories: HashSet<String>,
 	icons: HashMap<String, Image>,
 	plugin_names: HashMap<String, String>,
 	catalogue_loaded: bool,
@@ -948,7 +951,7 @@ fn refresh_categories() {
 
 fn apply_search() {
 	let search = WINDOW.with(|w| w.borrow().as_ref().map(|w| w.global::<Backend>().get_search().to_lowercase())).unwrap_or_default();
-	let categories = STATE.with(|s| s.borrow().categories.clone());
+	let (categories, expanded) = STATE.with(|s| (s.borrow().categories.clone(), s.borrow().expanded_categories.clone()));
 	let mut names: Vec<&String> = categories.keys().collect();
 	// OpenDeck's own category first, then alphabetical.
 	names.sort_by_key(|n| (n.as_str() != crate::shared::PRODUCT_NAME, n.to_lowercase()));
@@ -977,12 +980,27 @@ fn apply_search() {
 			let plugin = category.actions.first().map(|a| a.plugin.clone()).unwrap_or_default();
 			Some(CategoryItem {
 				name: name.clone().into(),
+				expanded: expanded.contains(name),
 				icon: category.icon.as_deref().map(|i| icon_for(&icon_path(&plugin, i))).unwrap_or_default(),
 				actions: model(actions),
 			})
 		})
 		.collect();
 	backend(|b| b.set_categories(model(items)));
+}
+
+fn toggle_category(name: &str) {
+	let expanded = STATE.with(|s| {
+		let categories = &mut s.borrow_mut().expanded_categories;
+		!categories.remove(name) && categories.insert(name.to_owned())
+	});
+	backend(|b| {
+		let categories = b.get_categories();
+		if let Some((i, mut row)) = categories.iter().enumerate().find(|(_, c)| c.name == name) {
+			row.expanded = expanded;
+			categories.set_row_data(i, row);
+		}
+	});
 }
 
 // ---------------------------------------------------------------- plugins
@@ -994,6 +1012,21 @@ fn refresh_plugins() {
 		let items: Vec<PluginItem> = plugins
 			.into_iter()
 			.map(|p| PluginItem {
+				stream_deck: p.kind.stream_deck,
+				opendeck: p.kind.opendeck,
+				language: p.kind.code.language.into(),
+				runtime: match p.kind.code.runtime {
+					Runtime::Missing => PluginRuntime::Missing,
+					Runtime::Native => PluginRuntime::Native,
+					Runtime::Bundled(_) => PluginRuntime::Bundled,
+					Runtime::External(_) => PluginRuntime::External,
+					Runtime::Webview => PluginRuntime::Webview,
+				},
+				runtime_name: match p.kind.code.runtime {
+					Runtime::Bundled(name) | Runtime::External(name) => name.into(),
+					_ => "".into(),
+				},
+				wine: p.kind.wine,
 				icon: icon_for(&p.icon),
 				id: p.id.into(),
 				name: p.name.into(),
@@ -1345,6 +1378,7 @@ fn wire(window: &MainWindow) {
 	});
 
 	b.on_search_changed(|_| apply_search());
+	b.on_toggle_category(|name| toggle_category(&name));
 
 	b.on_refresh_plugins(refresh_plugins);
 	b.on_load_catalogue(load_catalogue);

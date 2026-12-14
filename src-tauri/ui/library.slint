@@ -55,7 +55,13 @@ component ActionRow inherits Rectangle {
 
 component CategoryBlock inherits VerticalLayout {
     in property <CategoryItem> category;
-    in-out property <bool> expanded: true;
+    // Collapsed until opened, but a search shows its matches.
+    property <bool> searching: Backend.search != "";
+    property <bool> expanded: category.expanded || searching;
+
+    function toggle() {
+        if !searching { Backend.toggle-category(category.name); }
+    }
 
     spacing: 2px;
 
@@ -67,7 +73,7 @@ component CategoryBlock inherits VerticalLayout {
         accessible-label: category.name;
         accessible-expandable: true;
         accessible-expanded: expanded;
-        accessible-action-expand => { expanded = !expanded; }
+        accessible-action-expand => { toggle(); }
 
         HorizontalLayout {
             padding-left: 6px;
@@ -97,8 +103,8 @@ component CategoryBlock inherits VerticalLayout {
             }
         }
         ht := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { expanded = !expanded; }
+            mouse-cursor: searching ? MouseCursor.default : MouseCursor.pointer;
+            clicked => { toggle(); }
         }
     }
 

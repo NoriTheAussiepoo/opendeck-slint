@@ -55,6 +55,12 @@ pub struct PluginManifest {
 	#[serde(alias = "CodePathLin")]
 	pub code_path_linux: Option<String>,
 
+	#[serde(alias = "SDKVersion")]
+	pub sdk_version: Option<serde_json::Value>,
+
+	#[serde(alias = "Software")]
+	pub software: Option<serde_json::Value>,
+
 	#[serde(alias = "PropertyInspectorPath")]
 	pub property_inspector_path: Option<String>,
 
@@ -66,6 +72,41 @@ pub struct PluginManifest {
 
 	#[serde(alias = "HasSettingsInterface")]
 	pub has_settings_interface: Option<bool>,
+}
+
+#[cfg(target_os = "windows")]
+pub const PLATFORM: &str = "windows";
+#[cfg(target_os = "macos")]
+pub const PLATFORM: &str = "mac";
+#[cfg(target_os = "linux")]
+pub const PLATFORM: &str = "linux";
+
+/// The code a plugin runs on this system.
+pub struct EntryPoint {
+	pub code_path: String,
+	pub wine: bool,
+}
+
+impl PluginManifest {
+	/// Picks the entry point based on the plugin's supported operating systems and the current one.
+	pub fn entry_point(&self) -> Option<EntryPoint> {
+		let supports = |platform| self.os.iter().any(|os| os.platform == platform);
+		let (code_path, wine) = if supports(PLATFORM) {
+			#[cfg(target_os = "windows")]
+			let platform_path = &self.code_path_windows;
+			#[cfg(target_os = "macos")]
+			let platform_path = &self.code_path_macos;
+			#[cfg(target_os = "linux")]
+			let platform_path = &self.code_path_linux;
+			let target_path = self.code_paths.as_ref().and_then(|p| p.get(crate::built_info::TARGET));
+			(target_path.or(platform_path.as_ref()).or(self.code_path.as_ref()), false)
+		} else if supports("windows") {
+			(self.code_path.as_ref().or(self.code_path_windows.as_ref()), true)
+		} else {
+			(None, false)
+		};
+		code_path.map(|code_path| EntryPoint { code_path: code_path.clone(), wine })
+	}
 }
 
 pub fn read_manifest(base_path: &std::path::Path) -> Result<PluginManifest, anyhow::Error> {
