@@ -177,6 +177,7 @@ Flatpak uses different paths with `~/.var/app/me.amankhanna.opendeck/` prefix.
 ## Testing & Debugging
 
 - Run from terminal to see live logs: `cd src-tauri && cargo run`
+- Windows user install: `just install` (release build → `%LOCALAPPDATA%\Programs\OpenDeck Slint`, stops and restarts running copy). Other recipes: `just --list`
 - Plugin logs: Check `<log_dir>/plugins/<uuid>.log` (stdout/stderr captured from plugin processes)
 - Debug logging: Uses Rust `log` crate (`log::debug!`)
 - Property inspectors / HTML plugins: enable plugin debug mode to open devtools in `opendeck-webview`

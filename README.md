@@ -118,6 +118,8 @@ cargo build --release  # release build
 
 Set `OPENDECK_SKIP_BUILTIN_PLUGINS=1` to skip building the bundled starter pack plugin. To produce a distributable bundle, run `scripts/package.ps1` (Windows) or `scripts/package.sh` (Linux), which place the archive in `dist/`.
 
+With [just](https://just.systems/) installed, `just install` builds a release and installs it to `%LOCALAPPDATA%\Programs\OpenDeck Slint` on Windows, restarting OpenDeck if it is open. Run `just` to list the other recipes.
+
 Before each commit, please ensure that all of the following are completed:
 
 1. Rust code has been linted using `cargo clippy` and it discovers no violations
