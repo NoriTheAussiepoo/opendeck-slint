@@ -1,10 +1,12 @@
 pub mod info_param;
 pub mod js_runtime;
+pub mod kind;
 pub mod manifest;
 mod webserver;
 
-use crate::built_info::TARGET;
 use crate::shared::{CATEGORIES, Category, config_dir, convert_icon, is_flatpak, log_dir};
+
+use manifest::{EntryPoint, PLATFORM};
 
 use std::collections::HashMap;
 use std::process::{Child, Command, Stdio};
@@ -90,6 +92,7 @@ async fn initialise_plugin_inner(path: path::PathBuf, spawner_tx: mpsc::Sender<S
 	let plugin_uuid_2 = plugin_uuid.clone();
 
 	let mut manifest = manifest::read_manifest(&path)?;
+	let entry_point = manifest.entry_point();
 
 	if let Some(icon) = manifest.category_icon {
 		let category_icon_path = path.join(icon);
@@ -171,53 +174,9 @@ async fn initialise_plugin_inner(path: path::PathBuf, spawner_tx: mpsc::Sender<S
 		DEVICE_NAMESPACES.write().await.insert(namespace, plugin_uuid.to_owned());
 	}
 
-	#[cfg(target_os = "windows")]
-	let platform = "windows";
-	#[cfg(target_os = "macos")]
-	let platform = "mac";
-	#[cfg(target_os = "linux")]
-	let platform = "linux";
-
-	let mut code_path = manifest.code_path;
-	let mut use_wine = false;
-	let mut supported = false;
-
-	// Determine the method used to run the plugin based on its supported operating systems and the current operating system.
-	for os in manifest.os {
-		if os.platform == platform {
-			#[cfg(target_os = "windows")]
-			if manifest.code_path_windows.is_some() {
-				code_path = manifest.code_path_windows.clone();
-			}
-			#[cfg(target_os = "macos")]
-			if manifest.code_path_macos.is_some() {
-				code_path = manifest.code_path_macos;
-			}
-			#[cfg(target_os = "linux")]
-			if manifest.code_path_linux.is_some() {
-				code_path = manifest.code_path_linux;
-			}
-			code_path = manifest.code_paths.and_then(|p| p.get(TARGET).cloned()).or(code_path);
-
-			use_wine = false;
-
-			supported = true;
-			break;
-		} else if os.platform == "windows" {
-			use_wine = true;
-			supported = true;
-		}
-	}
-
-	if code_path.is_none() && use_wine {
-		code_path = manifest.code_path_windows;
-	}
-
-	if !supported || code_path.is_none() {
-		return Err(anyhow!("unsupported on platform {}", platform));
-	}
-
-	let code_path = code_path.unwrap();
+	let Some(EntryPoint { code_path, wine: use_wine }) = entry_point else {
+		return Err(anyhow!("unsupported on platform {PLATFORM}"));
+	};
 	let args = [
 		"-port".to_owned(),
 		PORT_BASE.to_string(),
@@ -357,7 +316,7 @@ async fn initialise_plugin_inner(path: path::PathBuf, spawner_tx: mpsc::Sender<S
 	}
 
 	if let Some(applications) = manifest.applications_to_monitor
-		&& let Some(applications) = applications.get(platform)
+		&& let Some(applications) = applications.get(PLATFORM)
 	{
 		crate::application_watcher::start_monitoring(&plugin_uuid_2, applications).await;
 	}

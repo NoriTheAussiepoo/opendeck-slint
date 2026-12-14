@@ -1,12 +1,12 @@
 use super::Error;
 
+use crate::plugins::kind::{self, PluginKind};
 use crate::plugins::{deactivate_plugin, initialise_installed_plugin, initialise_plugin, spawner};
 use crate::shared::{config_dir, log_dir};
 use crate::store::profiles::{acquire_locks, get_instance};
 
 use tokio::fs;
 
-#[derive(serde::Serialize)]
 pub struct PluginInfo {
 	pub id: String,
 	pub name: String,
@@ -16,6 +16,7 @@ pub struct PluginInfo {
 	pub has_settings_interface: bool,
 	pub builtin: bool,
 	pub registered: bool,
+	pub kind: PluginKind,
 }
 
 pub async fn list_plugins() -> Result<Vec<PluginInfo>, Error> {
@@ -40,6 +41,12 @@ pub async fn list_plugins() -> Result<Vec<PluginInfo>, Error> {
 			let Ok(manifest) = crate::plugins::manifest::read_manifest(&path) else {
 				continue;
 			};
+			let (kind, manifest) = tokio::task::spawn_blocking({
+				let path = path.clone();
+				move || (kind::detect(&path, &manifest), manifest)
+			})
+			.await
+			.map_err(anyhow::Error::from)?;
 			plugins.push(PluginInfo {
 				// Some manifests have a blank name; show the ID instead.
 				name: if manifest.name.trim().is_empty() {
@@ -53,6 +60,7 @@ pub async fn list_plugins() -> Result<Vec<PluginInfo>, Error> {
 				has_settings_interface: manifest.has_settings_interface.unwrap_or(false),
 				builtin: builtins.contains(&id),
 				registered: registered.contains(&id),
+				kind,
 				id,
 			});
 		}

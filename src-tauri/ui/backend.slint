@@ -40,7 +40,21 @@ export struct ActionItem {
 export struct CategoryItem {
     name: string,
     icon: image,
+    expanded: bool,
     actions: [ActionItem],
+}
+
+// What a plugin's code needs to run.
+export enum PluginRuntime {
+    // Nothing to run on this system.
+    missing,
+    // Machine code.
+    native,
+    // Ships with the runtime named in `runtime-name`.
+    bundled,
+    // Needs the runtime named in `runtime-name`.
+    external,
+    webview,
 }
 
 export struct PluginItem {
@@ -52,6 +66,14 @@ export struct PluginItem {
     builtin: bool,
     registered: bool,
     has-settings: bool,
+    // The APIs it targets; can be both.
+    stream-deck: bool,
+    opendeck: bool,
+    // Empty if unknown.
+    language: string,
+    runtime: PluginRuntime,
+    runtime-name: string,
+    wine: bool,
 }
 
 export struct CatalogueItem {
@@ -207,6 +229,7 @@ export global Backend {
     callback drop-file(data-transfer);
 
     callback search-changed(string);
+    callback toggle-category(string);
 
     callback refresh-plugins();
     callback load-catalogue();
