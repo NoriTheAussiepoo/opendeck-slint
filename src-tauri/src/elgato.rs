@@ -28,7 +28,7 @@ fn extract_average_colour(img: &image::DynamicImage) -> (u8, u8, u8) {
 }
 
 /// Quality of the one JPEG encode an image gets on its way to the device.
-const DEVICE_JPEG_QUALITY: u8 = 95;
+const DEVICE_JPEG_QUALITY: u8 = 100;
 
 /// Converts an image to a device's native format. Like `convert_image_with_format`, but resizes with
 /// Lanczos3 instead of Triangle and encodes JPEG without chroma subsampling (the `image` crate's encoder is
